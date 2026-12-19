@@ -36,7 +36,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -191,7 +191,7 @@ def ready():
         logger.error(f"Readiness check failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Service not ready: {str(e)}",
+            detail="Service dependencies are not ready.",
         )
 
 
@@ -218,7 +218,7 @@ def query_rag(request: QueryRequest):
         logger.error(f"Error executing RAG query: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Internal system error during query execution: {str(e)}",
+            detail="Internal system error during query execution. Check server logs using the request ID.",
         )
 
 
@@ -269,7 +269,7 @@ def evaluate_patient(request: EvaluationRequest):
         logger.error(f"Error executing agentic evaluation: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Internal agentic evaluation error: {str(e)}",
+            detail="Internal agentic evaluation error. Check server logs using the request ID.",
         )
 
 
@@ -293,7 +293,7 @@ def ingest_raw_text(request: RawIngestRequest):
         logger.error(f"Error during raw text ingestion: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to ingest document: {str(e)}",
+            detail="Document ingestion failed. Check server logs using the request ID.",
         )
 
 
@@ -312,7 +312,7 @@ def list_documents():
         logger.error(f"Error listing documents: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve document statistics: {str(e)}",
+            detail="Document statistics are temporarily unavailable. Check server logs using the request ID.",
         )
 
 
