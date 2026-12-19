@@ -29,3 +29,64 @@ def test_generator_briefing_synthesis():
     assert isinstance(briefing, str)
     assert len(briefing) > 0
     assert "PAT-999" in briefing
+
+
+
+def test_generator_uses_ollama_provider(monkeypatch):
+    """Live-provider mode calls Ollama and returns its message content."""
+    import httpx
+    from app.rag.generator import settings
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"message": {"content": "Evidence-grounded summary."}}
+
+    calls = {}
+
+    def fake_post(url, json, timeout):
+        calls.update({"url": url, "payload": json, "timeout": timeout})
+        return FakeResponse()
+
+    monkeypatch.setattr(settings, "MOCK_LLM", False)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "ollama")
+    monkeypatch.setattr(settings, "OLLAMA_BASE_URL", "http://ollama:11434")
+    monkeypatch.setattr(settings, "OLLAMA_MODEL", "qwen2.5:3b-instruct")
+    monkeypatch.setattr(settings, "OLLAMA_TIMEOUT_SECONDS", 45)
+    monkeypatch.setattr(httpx, "post", fake_post)
+
+    result = MedicalGenerator().generate_briefing(
+        patient_id="SYNTHETIC-1",
+        trends=["Synthetic trend"],
+        documents=["Synthetic guideline evidence."],
+    )
+
+    assert result == "Evidence-grounded summary."
+    assert calls["url"] == "http://ollama:11434/api/chat"
+    assert calls["payload"]["model"] == "qwen2.5:3b-instruct"
+    assert calls["payload"]["stream"] is False
+    assert calls["timeout"] == 45
+
+
+def test_generator_does_not_fall_back_when_ollama_is_unavailable(monkeypatch):
+    """Provider failure must surface rather than silently return mock output."""
+    import httpx
+    import pytest
+    from app.rag.generator import settings
+
+    monkeypatch.setattr(settings, "MOCK_LLM", False)
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "ollama")
+
+    def failing_post(*args, **kwargs):
+        raise httpx.ConnectError("Ollama unavailable")
+
+    monkeypatch.setattr(httpx, "post", failing_post)
+
+    with pytest.raises(httpx.ConnectError):
+        MedicalGenerator().generate_briefing(
+            patient_id="SYNTHETIC-2",
+            trends=[],
+            documents=["Synthetic guideline evidence."],
+        )
