@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     MOCK_EMBEDDINGS: bool = False
     LOG_LEVEL: str = "INFO"
 
+    # LLM Provider Configuration
+    LLM_PROVIDER: str = "ollama"  # ollama, openai
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen2.5:3b-instruct"
+    OLLAMA_TIMEOUT_SECONDS: int = 120
+
     # API Keys & Cloud Models
     OPENAI_API_KEY: str = ""
     HUGGINGFACE_API_KEY: str = ""
@@ -71,12 +77,12 @@ class Settings(BaseSettings):
     API_HOST: str = "0.0.0.0"
     API_PORT: int = 8000
     API_REQUEST_TIMEOUT_SECONDS: int = 30
-    CORS_ORIGINS: str = "*"
+    CORS_ORIGINS: str = ""
 
     @property
     def cors_origins_list(self) -> List[str]:
-        if self.CORS_ORIGINS == "*":
-            return ["*"]
+        if not self.CORS_ORIGINS.strip():
+            return []
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
 
     def ensure_directories(self) -> None:
