@@ -245,6 +245,42 @@ sequenceDiagram
 - Python 3.11 or 3.12
 - Git
 
+### Docker Compose + Ollama (Recommended Local Demo)
+
+The Docker Compose stack runs Ollama, the FastAPI service, and the Streamlit dashboard. FastAPI is the sole owner of the persistent ChromaDB volume; the dashboard sends workflow requests to the API rather than opening the vector store directly.
+
+```bash
+# Copy the local runtime configuration
+cp .env.example .env
+
+# Build the API/dashboard images and start Ollama + services
+docker compose up --build -d
+
+# Follow model download and service startup
+docker compose logs -f ollama-model-init
+docker compose ps
+
+# Open the demo
+# Streamlit: http://localhost:8501
+# FastAPI docs: http://localhost:8000/docs
+```
+
+The first startup downloads the configured Ollama model (`qwen2.5:3b-instruct`) into the persistent `ollama_models` volume. Model downloads can take time and require sufficient disk space and RAM. The default Compose setup is CPU-oriented; GPU acceleration depends on the host's Docker Desktop/WSL2 and GPU configuration.
+
+The API and dashboard ports are bound to `127.0.0.1` for local use. Do not expose this stack directly to the public internet: API authentication, rate limiting, TLS/reverse-proxy configuration, and an operational privacy review are still required before public deployment.
+
+To stop the services while preserving the model and vector data:
+
+```bash
+docker compose down
+```
+
+To delete the persisted model and vector data as well (destructive):
+
+```bash
+docker compose down -v
+```
+
 ### Setup Virtual Environment
 
 ```bash

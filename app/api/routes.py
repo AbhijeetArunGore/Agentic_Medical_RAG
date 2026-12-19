@@ -36,7 +36,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -136,10 +136,12 @@ class EvaluationRequest(BaseModel):
     )
     patient_history: Optional[str] = Field(
         default=None,
+        max_length=100000,
         json_schema_extra={
-            "example": "Type 2 diabetes, creatinine 1.4 mg/dL, renal artery stenosis."
+            "example": "Synthetic educational record: Type 2 diabetes, creatinine 1.4 mg/dL."
         },
     )
+    retrieval_strategy: Optional[str] = Field(default=None, pattern="^(dense|hybrid|bm25)$")
 
 
 class EvaluationResponse(BaseModel):
@@ -149,6 +151,9 @@ class EvaluationResponse(BaseModel):
     contradictions: List[str]
     final_report: Optional[str]
     citations: List[str]
+    retrieved_chunks: List[Dict[str, Any]] = Field(default_factory=list)
+    validated_citations: List[Dict[str, Any]] = Field(default_factory=list)
+    reasoning: Optional[str] = None
     abstained: bool = False
     abstention_reason: Optional[str] = None
 
@@ -191,7 +196,7 @@ def ready():
         logger.error(f"Readiness check failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Service not ready: {str(e)}",
+            detail="Service dependencies are not ready.",
         )
 
 
@@ -218,7 +223,7 @@ def query_rag(request: QueryRequest):
         logger.error(f"Error executing RAG query: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Internal system error during query execution: {str(e)}",
+            detail="Internal system error during query execution. Check server logs.",
         )
 
 
@@ -232,6 +237,7 @@ def evaluate_patient(request: EvaluationRequest):
             "patient_history": request.patient_history or "",
             "clinical_trends": [],
             "query": request.query or "Treatment for rising creatinine and high HbA1c",
+            "retrieval_strategy": request.retrieval_strategy,
             "retrieved_docs": [],
             "retrieved_chunks": [],
             "draft_briefing": "",
@@ -262,6 +268,9 @@ def evaluate_patient(request: EvaluationRequest):
             contradictions=final_state.get("contradictions", []),
             final_report=final_state.get("final_report", None),
             citations=final_state.get("citations", []),
+            retrieved_chunks=final_state.get("retrieved_chunks", []),
+            validated_citations=final_state.get("validated_citations", []),
+            reasoning=final_state.get("reasoning"),
             abstained=final_state.get("abstained", False),
             abstention_reason=final_state.get("abstention_reason", None),
         )
@@ -269,7 +278,7 @@ def evaluate_patient(request: EvaluationRequest):
         logger.error(f"Error executing agentic evaluation: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Internal agentic evaluation error: {str(e)}",
+            detail="Internal agentic evaluation error. Check server logs.",
         )
 
 
@@ -293,7 +302,7 @@ def ingest_raw_text(request: RawIngestRequest):
         logger.error(f"Error during raw text ingestion: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to ingest document: {str(e)}",
+            detail="Document ingestion failed. Check server logs.",
         )
 
 
@@ -312,7 +321,7 @@ def list_documents():
         logger.error(f"Error listing documents: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve document statistics: {str(e)}",
+            detail="Document statistics are temporarily unavailable. Check server logs.",
         )
 
 
