@@ -24,10 +24,10 @@ services:
     environment:
       OLLAMA_HOST: http://ollama:11434
       OLLAMA_MODEL: qwen2.5:3b-instruct
-    entrypoint: ["/bin/sh", "-c", "ollama pull ${OLLAMA_MODEL}"]
+    entrypoint: ["/bin/sh", "-c", "ollama pull qwen2.5:3b-instruct"]
     depends_on:
-      ollama-model-init:
-        condition: service_completed_successfully
+      ollama:
+        condition: service_healthy
     restart: "no"
 
   api:
@@ -53,8 +53,8 @@ services:
       - medical_vector_data:/app/vector_db
       - ./data:/app/data:ro
     depends_on:
-      ollama:
-        condition: service_healthy
+      ollama-model-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 15s
