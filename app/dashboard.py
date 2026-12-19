@@ -15,14 +15,13 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 import json
-import uuid
+import os
 import time
+import httpx
 from typing import Dict, Any, List
 import streamlit as st
 
-from app.agents.orchestrator import create_medical_graph
-from app.rag.retriever import MedicalRetriever
-from app.utils.config import settings
+API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
 
 # -----------------------------------------------------------------------------
 # PAGE CONFIGURATION & STYLES
@@ -410,146 +409,43 @@ with tab_cds:
             unsafe_allow_html=True,
         )
 
-        retriever = MedicalRetriever(retrieval_mode=retrieval_strategy_input)
-        workflow_app = create_medical_graph(retriever=retriever)
-
-        initial_state = {
-            "patient_id": patient_id_input,
-            "patient_history": patient_history_input,
-            "clinical_trends": [],
-            "query": clinical_query_input,
-            "retrieved_docs": [],
-            "retrieved_chunks": [],
-            "draft_briefing": "",
-            "reasoning": "Initializing pipeline...",
-            "verified": False,
-            "abstained": False,
-            "abstention_reason": None,
-            "contradictions": [],
-            "safety_flags": [],
-            "final_report": "",
-            "citations": [],
-            "validated_citations": [],
-            "iteration_count": 0,
-            "max_iterations": settings.MAX_AGENT_ITERATIONS,
-        }
-
-        config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-        events_collected = {}
-
-        for event in workflow_app.stream(initial_state, config):
-            for node_name, state_update in event.items():
-                events_collected[node_name] = state_update
-
-                if node_name == "historian":
-                    agent_timing["historian"] = round((time.time() - t_start) * 1000, 1)
-                    trends_count = len(state_update.get("clinical_trends", []))
-                    historian_box.markdown(
-                        f"""
-                        <div class='agent-card agent-card-success'>
-                            <div class='agent-title'>🏛️ 1. Historian Agent</div>
-                            <div class='agent-desc'>Extracted {trends_count} clinical markers. Risk check complete.</div>
-                            <div style='margin-top:0.4rem;'><span class='system-badge' style='background:#D1FAE5;color:#065F46;'>Complete ({agent_timing['historian']}ms)</span></div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                    # Set Researcher to running
-                    researcher_box.markdown(
-                        """
-                        <div class='agent-card agent-card-active'>
-                            <div class='agent-title'>🔬 2. Researcher Agent</div>
-                            <div class='agent-desc'>Executing hybrid retrieval and reciprocal rank fusion...</div>
-                            <div style='margin-top:0.4rem;'><span class='system-badge' style='background:#DBEAFE;color:#1E40AF;'>Running...</span></div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-
-                elif node_name == "researcher":
-                    agent_timing["researcher"] = round((time.time() - t_start) * 1000, 1)
-                    chunks_count = len(state_update.get("retrieved_chunks", []))
-                    researcher_box.markdown(
-                        f"""
-                        <div class='agent-card agent-card-success'>
-                            <div class='agent-title'>🔬 2. Researcher Agent</div>
-                            <div class='agent-desc'>Retrieved {chunks_count} evidence chunks via {retrieval_strategy_input.upper()}.</div>
-                            <div style='margin-top:0.4rem;'><span class='system-badge' style='background:#D1FAE5;color:#065F46;'>Complete ({agent_timing['researcher']}ms)</span></div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                    # Set Skeptic to running
-                    skeptic_box.markdown(
-                        """
-                        <div class='agent-card agent-card-active'>
-                            <div class='agent-title'>⚖️ 3. Skeptic Agent</div>
-                            <div class='agent-desc'>Cross-referencing contraindications and grounding...</div>
-                            <div style='margin-top:0.4rem;'><span class='system-badge' style='background:#DBEAFE;color:#1E40AF;'>Running...</span></div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-
-                elif node_name == "skeptic":
-                    agent_timing["skeptic"] = round((time.time() - t_start) * 1000, 1)
-                    is_verified = state_update.get("verified", False)
-                    is_abstained = state_update.get("abstained", False)
-
-                    if is_verified:
-                        card_class = "agent-card-success"
-                        badge_style = "background:#D1FAE5;color:#065F46;"
-                        status_label = f"PASSED ({agent_timing['skeptic']}ms)"
-                        desc_text = "Safety check passed. No contraindications detected."
-                    elif is_abstained:
-                        card_class = "agent-card-warning"
-                        badge_style = "background:#FEF3C7;color:#92400E;"
-                        status_label = f"ABSTAINED ({agent_timing['skeptic']}ms)"
-                        desc_text = "Abstention triggered (insufficient evidence/out-of-scope)."
-                    else:
-                        card_class = "agent-card-danger"
-                        badge_style = "background:#FEE2E2;color:#991B1B;"
-                        status_label = f"HALTED ({agent_timing['skeptic']}ms)"
-                        desc_text = "Critical contraindication detected."
-
-                    skeptic_box.markdown(
-                        f"""
-                        <div class='agent-card {card_class}'>
-                            <div class='agent-title'>⚖️ 3. Skeptic Agent</div>
-                            <div class='agent-desc'>{desc_text}</div>
-                            <div style='margin-top:0.4rem;'><span class='system-badge' style='{badge_style}'>{status_label}</span></div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                    # Set Scribe to running
-                    scribe_box.markdown(
-                        """
-                        <div class='agent-card agent-card-active'>
-                            <div class='agent-title'>✍️ 4. Scribe Agent</div>
-                            <div class='agent-desc'>Formatting clinical report and mapping citations...</div>
-                            <div style='margin-top:0.4rem;'><span class='system-badge' style='background:#DBEAFE;color:#1E40AF;'>Running...</span></div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-
-                elif node_name == "scribe":
-                    agent_timing["scribe"] = round((time.time() - t_start) * 1000, 1)
-                    cites_count = len(state_update.get("citations", []))
-                    scribe_box.markdown(
-                        f"""
-                        <div class='agent-card agent-card-success'>
-                            <div class='agent-title'>✍️ 4. Scribe Agent</div>
-                            <div class='agent-desc'>Report compiled with {cites_count} verified citations.</div>
-                            <div style='margin-top:0.4rem;'><span class='system-badge' style='background:#D1FAE5;color:#065F46;'>Complete ({agent_timing['scribe']}ms)</span></div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+        try:
+            response = httpx.post(
+                f"{API_BASE_URL}/evaluate-patient",
+                json={
+                    "patient_id": patient_id_input,
+                    "patient_history": patient_history_input,
+                    "query": clinical_query_input,
+                    "retrieval_strategy": retrieval_strategy_input,
+                },
+                timeout=180.0,
+            )
+            response.raise_for_status()
+            final_state = response.json()
+        except httpx.HTTPError as exc:
+            st.error(
+                "The API request failed. Confirm the API container is healthy and review its logs. "
+                f"Technical detail: {exc.__class__.__name__}"
+            )
+            st.stop()
 
         total_latency = round((time.time() - t_start) * 1000, 2)
-        final_state = workflow_app.get_state(config).values
+        pipeline_status = (
+            "ABSTAINED" if final_state.get("abstained")
+            else ("VERIFIED" if final_state.get("verified") else "HALTED")
+        )
+        for placeholder, agent_title, agent_desc in [
+            (historian_box, "🏛️ 1. Historian Agent", "Clinical history parsing completed by the API."),
+            (researcher_box, "🔬 2. Researcher Agent", f"Retrieved {len(final_state.get('retrieved_chunks', []))} evidence chunks."),
+            (skeptic_box, "⚖️ 3. Skeptic Agent", f"Safety gate result: {pipeline_status}."),
+            (scribe_box, "✍️ 4. Scribe Agent", f"Report compiled with {len(final_state.get('citations', []))} citations."),
+        ]:
+            placeholder.markdown(
+                f"<div class='agent-card agent-card-success'><div class='agent-title'>{agent_title}</div>"
+                f"<div class='agent-desc'>{agent_desc}</div>"
+                "<div style='margin-top:0.4rem;'><span class='system-badge'>Complete</span></div></div>",
+                unsafe_allow_html=True,
+            )
 
         # ---------------------------------------------------------------------
         # OUTPUT PRESENTATION
