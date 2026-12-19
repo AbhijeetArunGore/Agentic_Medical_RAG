@@ -231,14 +231,13 @@ def query_rag(request: QueryRequest):
 def evaluate_patient(request: EvaluationRequest):
     """Executes stateful multi-agent LangGraph workflow for patient diagnostic evaluation."""
     try:
-        if request.retrieval_strategy:
-            get_retriever().retrieval_mode = request.retrieval_strategy
         workflow = get_workflow_app()
         initial_state = {
             "patient_id": request.patient_id,
             "patient_history": request.patient_history or "",
             "clinical_trends": [],
             "query": request.query or "Treatment for rising creatinine and high HbA1c",
+            "retrieval_strategy": request.retrieval_strategy,
             "retrieved_docs": [],
             "retrieved_chunks": [],
             "draft_briefing": "",
