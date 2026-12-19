@@ -136,10 +136,12 @@ class EvaluationRequest(BaseModel):
     )
     patient_history: Optional[str] = Field(
         default=None,
+        max_length=100000,
         json_schema_extra={
-            "example": "Type 2 diabetes, creatinine 1.4 mg/dL, renal artery stenosis."
+            "example": "Synthetic educational record: Type 2 diabetes, creatinine 1.4 mg/dL."
         },
     )
+    retrieval_strategy: Optional[str] = Field(default=None, pattern="^(dense|hybrid|bm25)$")
 
 
 class EvaluationResponse(BaseModel):
@@ -149,6 +151,9 @@ class EvaluationResponse(BaseModel):
     contradictions: List[str]
     final_report: Optional[str]
     citations: List[str]
+    retrieved_chunks: List[Dict[str, Any]] = Field(default_factory=list)
+    validated_citations: List[Dict[str, Any]] = Field(default_factory=list)
+    reasoning: Optional[str] = None
     abstained: bool = False
     abstention_reason: Optional[str] = None
 
@@ -226,6 +231,8 @@ def query_rag(request: QueryRequest):
 def evaluate_patient(request: EvaluationRequest):
     """Executes stateful multi-agent LangGraph workflow for patient diagnostic evaluation."""
     try:
+        if request.retrieval_strategy:
+            get_retriever().retrieval_mode = request.retrieval_strategy
         workflow = get_workflow_app()
         initial_state = {
             "patient_id": request.patient_id,
@@ -262,6 +269,9 @@ def evaluate_patient(request: EvaluationRequest):
             contradictions=final_state.get("contradictions", []),
             final_report=final_state.get("final_report", None),
             citations=final_state.get("citations", []),
+            retrieved_chunks=final_state.get("retrieved_chunks", []),
+            validated_citations=final_state.get("validated_citations", []),
+            reasoning=final_state.get("reasoning"),
             abstained=final_state.get("abstained", False),
             abstention_reason=final_state.get("abstention_reason", None),
         )
