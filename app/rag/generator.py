@@ -58,30 +58,73 @@ Strict Rules:
         if not documents:
             return "No relevant clinical guidelines retrieved. Clinical evidence is insufficient to formulate a treatment recommendation."
 
-        # Check for remote LLM provider integration
-        if not settings.MOCK_LLM and settings.is_cloud_ready():
+        # Real-provider mode must fail closed: never disguise a provider outage as
+        # a successful deterministic answer.
+        if not settings.MOCK_LLM:
+            prompt = self.format_prompt(patient_id, trends, documents)
+            provider = settings.LLM_PROVIDER.strip().lower()
             try:
-                from openai import OpenAI
+                if provider == "ollama":
+                    import httpx
 
-                client = OpenAI(api_key=settings.OPENAI_API_KEY)
-                prompt = self.format_prompt(patient_id, trends, documents)
-                response = client.chat.completions.create(
-                    model=self.model_name,
-                    messages=[
-                        {
-                            "role": "system",
-                            "content": "You are a specialized clinical decision support assistant. You provide strictly grounded medical information citing primary evidence.",
+                    endpoint = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
+                    response = httpx.post(
+                        endpoint,
+                        json={
+                            "model": settings.OLLAMA_MODEL,
+                            "messages": [
+                                {
+                                    "role": "system",
+                                    "content": (
+                                        "You are a clinical evidence summarization research assistant. "
+                                        "Do not diagnose, prescribe, or invent facts. Use only supplied "
+                                        "evidence, preserve uncertainty, and identify missing evidence."
+                                    ),
+                                },
+                                {"role": "user", "content": prompt},
+                            ],
+                            "stream": False,
+                            "options": {"temperature": 0.0},
                         },
-                        {"role": "user", "content": prompt},
-                    ],
-                    temperature=0.0,
-                    max_tokens=600,
-                )
-                return response.choices[0].message.content.strip()
-            except Exception as e:
-                logger.warning(
-                    f"Cloud LLM invocation failed ({e}). Falling back to deterministic synthesis."
-                )
+                        timeout=settings.OLLAMA_TIMEOUT_SECONDS,
+                    )
+                    response.raise_for_status()
+                    content = response.json().get("message", {}).get("content", "")
+                    if not isinstance(content, str) or not content.strip():
+                        raise RuntimeError("Ollama returned an empty message.")
+                    return content.strip()
+
+                if provider == "openai":
+                    if not settings.is_cloud_ready():
+                        raise RuntimeError("OPENAI_API_KEY is required when LLM_PROVIDER=openai.")
+                    from openai import OpenAI
+
+                    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+                    response = client.chat.completions.create(
+                        model=self.model_name,
+                        messages=[
+                            {
+                                "role": "system",
+                                "content": (
+                                    "You are a clinical evidence summarization research assistant. "
+                                    "Do not diagnose, prescribe, or invent facts. Use only supplied "
+                                    "evidence, preserve uncertainty, and identify missing evidence."
+                                ),
+                            },
+                            {"role": "user", "content": prompt},
+                        ],
+                        temperature=0.0,
+                        max_tokens=600,
+                    )
+                    content = response.choices[0].message.content
+                    if not content or not content.strip():
+                        raise RuntimeError("OpenAI returned an empty message.")
+                    return content.strip()
+
+                raise ValueError(f"Unsupported LLM_PROVIDER: {provider}")
+            except Exception:
+                logger.exception("Configured LLM provider invocation failed.")
+                raise
 
         # Mode A: Deterministic Evidence-Extracting Synthesizer
         # Directly extracts clinical facts, therapeutic indications, targets, and contraindications
