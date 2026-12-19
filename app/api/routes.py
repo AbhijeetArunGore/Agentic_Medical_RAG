@@ -223,7 +223,7 @@ def query_rag(request: QueryRequest):
         logger.error(f"Error executing RAG query: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Internal system error during query execution. Check server logs using the request ID.",
+            detail="Internal system error during query execution. Check server logs.",
         )
 
 
@@ -278,7 +278,7 @@ def evaluate_patient(request: EvaluationRequest):
         logger.error(f"Error executing agentic evaluation: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Internal agentic evaluation error. Check server logs using the request ID.",
+            detail="Internal agentic evaluation error. Check server logs.",
         )
 
 
@@ -302,7 +302,7 @@ def ingest_raw_text(request: RawIngestRequest):
         logger.error(f"Error during raw text ingestion: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Document ingestion failed. Check server logs using the request ID.",
+            detail="Document ingestion failed. Check server logs.",
         )
 
 
@@ -321,7 +321,7 @@ def list_documents():
         logger.error(f"Error listing documents: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Document statistics are temporarily unavailable. Check server logs using the request ID.",
+            detail="Document statistics are temporarily unavailable. Check server logs.",
         )
 
 
