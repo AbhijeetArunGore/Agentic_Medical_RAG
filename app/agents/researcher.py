@@ -40,7 +40,9 @@ class ResearcherAgent:
         # Execute retrieval with full diagnostics
         top_k = settings.RETRIEVAL_TOP_K
         retrieval_res: RetrievalResult = self.retriever.retrieve_with_diagnostics(
-            query=query, top_k=top_k
+            query=query,
+            top_k=top_k,
+            strategy=state.get("retrieval_strategy"),
         )
 
         chunks = retrieval_res.chunks
