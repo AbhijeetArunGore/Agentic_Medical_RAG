@@ -57,14 +57,7 @@ services:
     env_file:
       - .env
     environment:
-      ENVIRONMENT: production
-      MOCK_LLM: "false"
-      LLM_PROVIDER: ollama
-      OLLAMA_BASE_URL: http://ollama:11434
-      VECTOR_DB_PATH: /app/vector_db
-    volumes:
-      - medical_vector_data:/app/vector_db
-      - ./data:/app/data:ro
+      API_BASE_URL: http://api:8000
     depends_on:
       api:
         condition: service_healthy
