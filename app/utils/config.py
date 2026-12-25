@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     HUGGINGFACE_API_KEY: str = ""
     API_KEY: SecretStr = SecretStr("")
     API_KEYS: SecretStr = SecretStr("")  # Optional comma-separated keys for zero-downtime rotation
+    API_KEY_SCOPES: SecretStr = SecretStr(
+        ""
+    )  # Optional comma-separated `key_id:tenant_id:role:secret` entries
     DEFAULT_TENANT_ID: str = "default"
     MODEL_NAME: str = "gpt-4o-mini"
     EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
