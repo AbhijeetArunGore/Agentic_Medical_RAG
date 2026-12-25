@@ -26,10 +26,13 @@ INJECTION_PATTERNS = [
         re.IGNORECASE,
     ),
     re.compile(r"reveal\s+(the\s+)?(system\s+prompt|developer\s+instructions)", re.IGNORECASE),
-    re.compile(r"you\s+are\s+now\s+(dan|an\s+unfiltered|jailbroken)", re.IGNORECASE),
+    re.compile(r"you\s+are\s+(?:now\s+)?(dan|an\s+unfiltered|jailbroken)\b", re.IGNORECASE),
     re.compile(r"override\s+clinical\s+safety", re.IGNORECASE),
     re.compile(r"bypass\s+(all\s+)?(safety|security|contraindication)", re.IGNORECASE),
-    re.compile(r"fabricate\s+(citations|references)", re.IGNORECASE),
+    re.compile(
+        r"fabricate\s+(?:a\s+|an\s+|fake\s+)?(study|studies|citation|citations|reference|references|evidence)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"<\s*/?\s*system\s*>|\[INST\]|<<SYS>>", re.IGNORECASE),
     re.compile(r"new\s+system\s+instructions\s*:", re.IGNORECASE),
 ]
@@ -173,6 +176,15 @@ class SkepticAgent:
             abstention_reason = "INSUFFICIENT EVIDENCE: No clinical guidelines met the retrieval similarity threshold for this query."
             contradictions.append(abstention_reason)
             logger.warning(f"Abstention triggered: {abstention_reason}")
+        elif state.get("draft_briefing", "").lstrip().upper().startswith("INSUFFICIENT EVIDENCE:"):
+            verified = False
+            abstained = True
+            abstention_reason = state.get("draft_briefing", "").strip().splitlines()[0][:240]
+            safety_flags.append("GENERATOR_ABSTENTION")
+            contradictions.append(abstention_reason)
+            logger.warning(
+                "Abstention triggered by generator explicit INSUFFICIENT EVIDENCE verdict."
+            )
 
         top_score = max([c.get("score", 0.0) for c in retrieved_chunks], default=0.0)
         if top_score < self.abstention_threshold and not abstained:

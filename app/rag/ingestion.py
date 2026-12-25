@@ -162,8 +162,18 @@ class DocumentIngestor:
 
         return pages
 
+    _MAX_OCR_PIXELS: int = 25_000_000
+    _DISALLOWED_OCR_MODES: frozenset[str] = frozenset({"I", "I;16", "I;16L", "I;16B", "I;16N", "F"})
+
     def _extract_pdf_with_ocr(self, reader: Any, filename: str) -> list[tuple]:
-        """Attempts OCR over embedded images in scanned PDF pages using pytesseract + Pillow."""
+        """Attempts OCR over embedded images in scanned PDF pages using pytesseract + Pillow.
+
+        Hardening against crafted image inputs (e.g. decompression bombs and signed 32-bit
+        mode-I TIFF edge cases such as CVE-2026-137940):
+        - Rejects images exceeding _MAX_OCR_PIXELS before decoding pixels.
+        - Rejects signed-integer/float pixel modes ("I", "I;16*", "F").
+        - Normalizes remaining modes to "RGB" (keeping "L"/"RGB" as-is) before OCR.
+        """
         try:
             import io
 
@@ -181,7 +191,21 @@ class DocumentIngestor:
                 try:
                     raw = img_file.data
                     with Image.open(io.BytesIO(raw)) as pil_img:
-                        txt = pytesseract.image_to_string(pil_img) or ""
+                        width, height = pil_img.size
+                        if width <= 0 or height <= 0 or (width * height) > self._MAX_OCR_PIXELS:
+                            logger.warning(
+                                f"OCR skipped oversized image ({width}x{height}) on page {page_num} of {filename}"
+                            )
+                            continue
+                        if pil_img.mode in self._DISALLOWED_OCR_MODES:
+                            logger.warning(
+                                f"OCR skipped unsupported pixel mode '{pil_img.mode}' on page {page_num} of {filename}"
+                            )
+                            continue
+                        safe_img = (
+                            pil_img if pil_img.mode in {"L", "RGB"} else pil_img.convert("RGB")
+                        )
+                        txt = pytesseract.image_to_string(safe_img) or ""
                         if txt.strip():
                             page_texts.append(txt.strip())
                 except Exception as exc:  # noqa: BLE001
