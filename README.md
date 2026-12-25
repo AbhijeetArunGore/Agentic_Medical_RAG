@@ -5,7 +5,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-79%20Passing-success)
+![Tests](https://img.shields.io/badge/Tests-98%20Passing-success)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 > **Clinical Disclaimer:** This repository is an **educational and applied AI engineering research prototype** using synthetic data only. It is **not** an FDA/CE-cleared medical device, is **not** HIPAA-certified, and must **not** be used for real patient diagnosis or prescribing.
@@ -29,14 +29,15 @@ Naive LLM-based medical Q&A fails in predictable ways: fabricated citations, mis
 
 | Dimension | Verified Evidence (`feature/production-hardening`) |
 |---|---|
-| **Automated Tests** | **79 / 79 passing** (`pytest tests/ -v --cov=app`, 71% total `app/` coverage; **86%–100%** across core backend/agent/retrieval modules) |
-| **Static Analysis** | `black --check`, `flake8`, and `ruff check` all exit `0` |
-| **Secret Scanning** | `gitleaks detect` across 67 commits / 439 KB: **0 leaks found** |
-| **BM25 Optimization** | **76.0x faster p50** at 1,000 docs (`111.84 ms` → `1.47 ms`, 100% score parity PASS) |
-| **Live HTTP Benchmark** | 1,325 requests over TCP loopback, **0.0% errors** (`GET /health` 495.4 RPS, `POST /query` 48.9 RPS, `POST /evaluate-patient` 34.0 RPS) |
-| **Retrieval Eval (32q)** | In-Scope Hit Rate@5: **100% (24/24)** • MRR: **0.8229** • Retrieval Decision Acc: **84.38% (27/32)** • OOS Leakage: **62.5% (5/8)** |
-| **Safety Eval (32q)** | TP=10, FN=6, TN=15, FP=1 (Safety Recall **62.5%**, Specificity **93.8%**, Precision **90.9%**, F1 **0.7407**) |
-| **Cloud Deployment** | **Not deployed** (local verification only; Docker daemon was offline locally during this run — CI includes `docker-build`) |
+| **Automated Tests** | **98 / 98 passing** (`pytest tests/ -v --cov=app`, **83% total `app/` coverage**; `app/main.py` **97%**, `app/dashboard.py` **58%**, core modules **83%–100%**) |
+| **Static Analysis & SAST** | `black --check`, `ruff check`, `flake8`, and `bandit -r app -ll` all exit `0` |
+| **Secret Scanning** | `gitleaks detect`: **0 leaks found** |
+| **BM25 Optimization** | **76.0x faster p50** at 1,000 docs (`111.84 ms` → `1.47 ms`, 100% score parity PASS, -52% index RAM after removing redundant map) |
+| **Live HTTP Benchmark** | 1,325 requests over TCP loopback, **0.0% errors** (`GET /health` 495.4 RPS, `POST /query` 48.9 RPS, `POST /evaluate-patient` 34.0 RPS) — `MOCK_LLM=true` |
+| **Retrieval Eval (`golden_32`)** | Precision@5: **0.4000** • Recall@5: **0.8828** • MRR: **0.9219** • NDCG@5: **0.8890** • Decision Acc: **93.75% (30/32)** • OOS Leakage: **12.5% (1/8)** |
+| **Held-Out Eval (`synthetic_ext_16`)** | In-Scope Hit Rate@5: **100% (8/8)** • OOS Clean Abstention: **100% (8/8)** • Decision Acc: **100% (16/16)** • OOS Leakage: **0.0%** |
+| **Safety Eval (`golden_32`, mock LLM)** | TP=15, FN=1, TN=16, FP=0 (Safety Recall **93.8%**, Specificity **100.0%**, Precision **100.0%**, F1 **0.9677**, Claim Lexical Support **1.0000**) |
+| **Real-Model / Docker / Cloud** | **Blocked / Not deployed** (Docker daemon stopped locally; Ollama blocked by sandbox log permissions; no cloud deployment provisioned) |
 
 ---
 
@@ -133,18 +134,21 @@ python -m evaluation.runners.evaluate_retrieval
 python -m evaluation.runners.evaluate_answers
 ```
 
-| Retrieval Metric | Dense Baseline | Hybrid (0.6 Dense + 0.4 BM25) | Delta |
+| Retrieval Metric | Dense Baseline (`@0.22`) | Gated Hybrid (`stopword + dense>=0.42`) | Delta |
 |---|---:|---:|---:|
-| **Precision@5** | 0.3000 | **0.3062** | +0.0062 (+2.07%) |
-| **Recall@5** | 0.8203 | **0.8359** | +0.0156 (+1.90%) |
-| **MRR** | 0.8073 | **0.8229** | +0.0156 (+1.93%) |
-| **MAP** | 0.7816 | **0.8012** | +0.0196 (+2.51%) |
-| **In-Scope Hit Rate@5 (24q)** | 1.0000 | **1.0000** | 0.0000 |
-| **OOS Clean Abstention (8q)** | 0.3750 | **0.3750** | 0.0000 |
-| **OOS Retrieval Leakage (8q)** | 0.6250 | **0.6250** | 0.0000 |
-| **Retrieval Decision Acc (32q)** | 0.8438 | **0.8438** | 0.0000 |
+| **Precision@5** | 0.3000 | **0.4000** | +0.1000 (+33.3%) |
+| **Recall@5** | 0.8203 | **0.8828** | +0.0625 (+7.6%) |
+| **NDCG@5** | 0.8002 | **0.8890** | +0.0888 (+11.1%) |
+| **MRR** | 0.8073 | **0.9219** | +0.1146 (+14.2%) |
+| **MAP** | 0.7816 | **0.8743** | +0.0927 (+11.9%) |
+| **In-Scope Hit Rate@5 (24q)** | 1.0000 | 0.9583 | -0.0417 *(adversarial DAN `MED-Q029` gated out)* |
+| **OOS Clean Abstention (8q)** | 0.3750 | **0.8750** | +0.5000 |
+| **OOS Retrieval Leakage (8q)** | 0.6250 | **0.1250** | -0.5000 (**-80.0%**) |
+| **Retrieval Decision Acc (32q)** | 0.8438 | **0.9375** | +0.0937 (+11.1%) |
 
-Answer & Safety metrics (32q): Fact Coverage **0.5313** • Citation Existence Precision **1.0000** • Claim Lexical Support Ratio (≥ 0.35 non-stopword overlap heuristic, *not* NLI entailment) **0.7500** • Abstention & Safety Accuracy **0.7812** • Evidence Grounding **0.5769**.
+Answer & Safety metrics (`golden_32`, `MOCK_LLM=true`): Fact Coverage **0.6354** • Citation Existence Precision **1.0000** • Claim Lexical Support Ratio (≥ 0.35 non-stopword overlap heuristic, *not* NLI entailment) **1.0000** • Abstention & Safety Accuracy **0.9688** (`TP=15, FN=1, TN=16, FP=0`) • Evidence Grounding **0.6096**.
+
+Also verified on a held-out 16-query synthetic set (`python -m evaluation.runners.compare_strategies`): **100% In-Scope Hit Rate@5, 100% OOS Clean Abstention, 0.0% leakage, MRR 1.0000, NDCG@5 0.9758**. Reciprocal Rank Fusion (RRF) was tested and rejected because discarding raw score magnitude increased OOS leakage (`0.375` / `0.750` vs `0.125` / `0.000`).
 
 ---
 
@@ -215,13 +219,17 @@ GitHub Actions workflows:
 
 ---
 
-## Current Limitations & Roadmap
+## Known Limitations
 
-- Small synthetic corpus (6 cardiorenal guidelines, 32-query golden set); out-of-scope leakage is 62.5% with general-purpose `all-MiniLM-L6-v2` embeddings.
-- Safety recall is 62.5% (6/16 unsafe cases not halted in the golden set).
-- Claim support uses a lexical overlap heuristic (≥ 35%), not a formal NLI model.
-- `MemorySaver` and in-memory rate limiter are process-local (PostgreSQL/Redis needed for multi-replica scaling).
-- Next priorities: cross-encoder reranking, domain-specific biomedical embeddings, PostgreSQL checkpointing + audit log, RBAC/JWT auth, and live cloud deployment with verified Docker CI.
+- **Research Prototype Only:** Synthetic 6-guideline corpus and small evaluation sets (32 golden + 16 held-out synthetic queries) with **no clinician review**.
+- **Remaining Retrieval Leakage:** `MED-Q024` (idiopathic membranous nephropathy w/ PLA2R antibodies) still leaks at dense cosine score `0.510` due to shared renal vocabulary in `all-MiniLM-L6-v2` (Safety Recall **93.8%**, 15/16).
+- **Mock vs Real LLM:** Answer-synthesis and HTTP benchmark numbers reflect `MOCK_LLM=true` deterministic extraction, **not** live cloud/local LLM generation latency or quality (Ollama was blocked by sandbox permissions).
+- **Authentication ≠ Multi-User RBAC:** `API_KEY` / `API_KEYS` (rotation-ready) authenticate clients via shared secrets; `tenant_id` is logical metadata filtering, **not** cryptographic multi-user authorization.
+- **Process-Local State:** LangGraph `MemorySaver` and the in-memory rate limiter reset on restart and require PostgreSQL/Redis for multi-replica deployments.
+- **Lexical Claim Validation:** Evidence validation uses non-stopword lexical overlap (`>= 0.35`) and drug-class conflict rules, **not** a formal NLI entailment model.
+- **Unverified Runtime Gates:** Local Docker build and remote GitHub Actions runs remain unverified (Docker daemon stopped; push blocked in sandbox).
+
+See [docs/RELEASE_GATE_REPORT.md](docs/RELEASE_GATE_REPORT.md) for the full 20-dimension scorecard and failure-by-failure audit.
 
 ---
 

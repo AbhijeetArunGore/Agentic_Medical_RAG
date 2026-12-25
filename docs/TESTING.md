@@ -12,24 +12,9 @@ python -m pytest tests/unit tests/safety tests/security -v
 
 ## Latest Measured Results (Python 3.12.6, Windows 11)
 
-- **79 passed, 0 failed** in 78.16s (cold-loads SentenceTransformers on neural tests).
-- **Overall `app/` coverage:** **71%** (1,800 statements, 526 missed — includes untested UI `app/dashboard.py` [277 lines] and CLI `app/main.py` [75 lines]).
-- **Core backend/agent/retrieval coverage:**
-  - `app/agents/medical_agent.py`: **100%**
-  - `app/agents/scribe.py`: **100%**
-  - `app/utils/metrics.py`: **100%**
-  - `app/utils/config.py`: **97%**
-  - `app/agents/orchestrator.py`: **96%**
-  - `app/agents/skeptic.py`: **94%**
-  - `app/agents/researcher.py`: **93%**
-  - `app/rag/retriever.py`: **92%**
-  - `app/api/routes.py`: **90%**
-  - `app/rag/chunking.py`: **90%**
-  - `app/rag/embeddings.py`: **90%**
-  - `app/rag/ingestion.py`: **87%**
-  - `app/agents/historian.py`: **86%**
-  - `app/rag/vector_store.py`: **86%**
-  - `app/utils/logger.py`: **83%**
+- **98 passed, 0 failed** in 20.06s (full confirmation run after 2-letter stopword fix).
+- **Overall `app/` coverage:** **83%** (1,934 statements, 320 missed — measured via `pytest --cov=app`).
+- **Key module coverage:** `app/main.py` **97%**, `app/dashboard.py` **58%** (Streamlit `AppTest`), `app/agents/medical_agent.py` **100%**, `app/agents/scribe.py` **100%**, `app/utils/metrics.py` **100%**, `app/utils/config.py` **98%**, `app/agents/orchestrator.py` **96%**, `app/agents/skeptic.py` **94%**, `app/agents/researcher.py` **93%**, `app/rag/evidence_validator.py` **92%**, `app/api/routes.py` **90%**, `app/rag/chunking.py` **90%**, `app/rag/embeddings.py` **89%**, `app/rag/ingestion.py` **87%**, `app/agents/historian.py` **86%**, `app/rag/vector_store.py` **86%**, `app/rag/retriever.py` **84%**, `app/utils/logger.py` **83%**.
 
 ## Test Categories
 
@@ -51,9 +36,10 @@ python -m pytest tests/unit tests/safety tests/security -v
 python -m black --check app tests main.py data evaluation benchmarks
 python -m flake8 app tests main.py evaluation benchmarks --count --max-complexity=22 --max-line-length=120 --extend-ignore=E203,W391,E402,W293,E501,E722,F401,F841 --statistics
 python -m ruff check app tests main.py evaluation benchmarks --ignore E402,E501
+python -m bandit -r app -ll -q
 ```
 
-All three pass with exit code `0`.
+All four pass with exit code `0`.
 
 ## Evaluation Runners
 
