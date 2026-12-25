@@ -21,7 +21,6 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from app.api.routes import app
 from app.utils.config import settings
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -49,7 +48,7 @@ def benchmark_endpoint(
                 successes += 1
             else:
                 failures += 1
-        except Exception as e:
+        except Exception:
             dur_ms = (time.time() - t0) * 1000
             latencies.append(dur_ms)
             failures += 1

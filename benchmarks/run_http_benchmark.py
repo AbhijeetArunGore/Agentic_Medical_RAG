@@ -29,6 +29,17 @@ if str(ROOT_DIR) not in sys.path:
 REPORTS_DIR = ROOT_DIR / "benchmarks" / "reports"
 
 
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _open_url(req: urllib.request.Request, timeout: float):
+    """Uses a no-proxy opener for loopback hosts so local benchmarks ignore HTTP_PROXY."""
+    host = req.host or ""
+    if host.startswith(("127.0.0.1", "localhost", "[::1]")):
+        return _NO_PROXY_OPENER.open(req, timeout=timeout)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
 def send_http_request(
     url: str,
     method: str = "GET",
@@ -45,7 +56,7 @@ def send_http_request(
 
     t0 = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _open_url(req, timeout=timeout) as resp:
             status_code = resp.status
             _ = resp.read()
             duration_ms = (time.perf_counter() - t0) * 1000.0

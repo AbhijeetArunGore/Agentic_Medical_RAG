@@ -8,10 +8,12 @@ Architectural Mechanics:
 - Provenance Preservation: Preserves chunk IDs, source literature, page numbers, and scores.
 """
 
+from collections import Counter
 import math
 import re
+import threading
 import time
-from typing import List, Dict, Any, Optional, Set
+from typing import List, Dict, Any, Optional, Tuple
 from pydantic import BaseModel, Field
 
 from app.rag.vector_store import VectorStoreManager, RetrievedChunk
@@ -19,6 +21,34 @@ from app.utils.config import settings
 from app.utils.logger import get_logger
 
 logger = get_logger("Retriever")
+
+_TOKEN_RE = re.compile(r"\b[a-z0-9_\-\./%]{2,}\b")
+
+
+def _matches_where_filter(chunk: RetrievedChunk, where_filter: Optional[Dict[str, Any]]) -> bool:
+    """Evaluates simple equality ChromaDB-style metadata filters on a chunk."""
+    if not where_filter:
+        return True
+    meta = chunk.metadata or {}
+    for key, expected in where_filter.items():
+        if key == "$and" and isinstance(expected, list):
+            if not all(_matches_where_filter(chunk, sub) for sub in expected):
+                return False
+        elif key == "$or" and isinstance(expected, list):
+            if not any(_matches_where_filter(chunk, sub) for sub in expected):
+                return False
+        elif isinstance(expected, dict):
+            val = meta.get(key)
+            if "$eq" in expected and val != expected["$eq"]:
+                return False
+            if "$ne" in expected and val == expected["$ne"]:
+                return False
+            if "$in" in expected and val not in expected["$in"]:
+                return False
+        else:
+            if meta.get(key) != expected:
+                return False
+    return True
 
 
 class RetrievalDiagnostics(BaseModel):
@@ -47,97 +77,127 @@ class RetrievalResult(BaseModel):
 
 
 class BM25SearchIndex:
-    """Okapi BM25 lexical search index implemented in pure Python."""
+    """Okapi BM25 lexical search index with precomputed term frequencies and posting lists.
+
+    Precomputes tokenized documents, term-frequency maps, document length normalization
+    coefficients, Robertson-Spärck Jones IDF, and inverted posting lists during indexing.
+    Query execution touches only posting lists for terms present in the query and never
+    mutates cached RetrievedChunk instances.
+    """
 
     def __init__(self, k1: float = 1.5, b: float = 0.75):
         self.k1 = k1
         self.b = b
         self.corpus_docs: List[RetrievedChunk] = []
         self.doc_lengths: List[int] = []
+        self._doc_len_norm: List[float] = []
         self.avg_doc_len: float = 0.0
         self.doc_freqs: Dict[str, int] = {}
         self.idf: Dict[str, float] = {}
+        self.postings: Dict[str, List[Tuple[int, int]]] = {}
 
     def _tokenize(self, text: str) -> List[str]:
         """Normalize and tokenize text into lowercase word tokens."""
-        tokens = re.findall(r"\b[a-z0-9_\-\./%]{2,}\b", text.lower())
-        return tokens
+        return _TOKEN_RE.findall(text.lower())
 
     def index_documents(self, documents: List[RetrievedChunk]) -> None:
-        """Build term frequency and inverted index over the provided documents."""
-        self.corpus_docs = documents
-        total_docs = len(documents)
+        """Build precomputed IDF table and inverted posting lists."""
+        self.corpus_docs = list(documents)
+        self.doc_lengths = []
+        self._doc_len_norm = []
+        self.doc_freqs = {}
+        self.idf = {}
+        self.postings = {}
+        self.avg_doc_len = 0.0
+
+        total_docs = len(self.corpus_docs)
         if total_docs == 0:
             return
 
-        self.doc_lengths = []
-        self.doc_freqs = {}
-
-        for doc in documents:
+        for doc_idx, doc in enumerate(self.corpus_docs):
             tokens = self._tokenize(doc.text)
-            self.doc_lengths.append(len(tokens))
-            unique_terms: Set[str] = set(tokens)
-            for term in unique_terms:
+            doc_len = len(tokens)
+            self.doc_lengths.append(doc_len)
+
+            for term, tf in Counter(tokens).items():
                 self.doc_freqs[term] = self.doc_freqs.get(term, 0) + 1
+                posting_list = self.postings.get(term)
+                if posting_list is None:
+                    self.postings[term] = [(doc_idx, tf)]
+                else:
+                    posting_list.append((doc_idx, tf))
 
         self.avg_doc_len = sum(self.doc_lengths) / max(1, total_docs)
+        safe_avg_len = max(1.0, self.avg_doc_len)
+        base = self.k1 * (1.0 - self.b)
+        slope = self.k1 * self.b / safe_avg_len
+        self._doc_len_norm = [base + slope * dl for dl in self.doc_lengths]
 
         # Compute Robertson-Spärck Jones IDF
-        self.idf = {}
         for term, df in self.doc_freqs.items():
             val = math.log((total_docs - df + 0.5) / (df + 0.5) + 1.0)
             self.idf[term] = max(0.1, val)
 
-    def search(self, query: str, top_k: int = 5) -> List[tuple[RetrievedChunk, float]]:
-        """Compute BM25 scores for the query across indexed documents.
+    def search(
+        self,
+        query: str,
+        top_k: int = 5,
+        where_filter: Optional[Dict[str, Any]] = None,
+    ) -> List[Tuple[RetrievedChunk, float]]:
+        """Compute BM25 scores for the query using inverted posting lists.
 
         Returns:
-            List of (RetrievedChunk, normalized_bm25_score: float in [0.0, 1.0])
+            List of (RetrievedChunk copy, normalized_bm25_score in [0.0, 1.0])
+            ordered by descending score with deterministic chunk_id tie-breaking.
         """
-        if not self.corpus_docs:
+        if not self.corpus_docs or top_k <= 0:
             return []
 
         q_tokens = self._tokenize(query)
         if not q_tokens:
             return []
 
-        # Total theoretical maximum IDF for normalization
-        max_query_idf = sum(self.idf.get(t, 0.5) for t in set(q_tokens))
+        q_counts = Counter(q_tokens)
+        k1_plus_1 = self.k1 + 1.0
+        max_query_idf = sum(self.idf.get(t, 0.5) for t in q_counts)
         if max_query_idf <= 0:
             max_query_idf = 1.0
-        norm_factor = max_query_idf * (self.k1 + 1.0)
+        norm_factor = max_query_idf * k1_plus_1
 
-        raw_scores: List[float] = [0.0] * len(self.corpus_docs)
+        raw_scores: Dict[int, float] = {}
+        postings = self.postings
+        idf_map = self.idf
+        doc_len_norm = self._doc_len_norm
 
-        for i, doc in enumerate(self.corpus_docs):
-            doc_len = self.doc_lengths[i]
-            tokens = self._tokenize(doc.text)
-            tf_map: Dict[str, int] = {}
-            for t in tokens:
-                tf_map[t] = tf_map.get(t, 0) + 1
+        for term, q_tf in q_counts.items():
+            term_postings = postings.get(term)
+            if not term_postings:
+                continue
+            weighted_idf = idf_map.get(term, 0.5) * k1_plus_1 * q_tf
+            for doc_idx, tf in term_postings:
+                score_inc = weighted_idf * (tf / (tf + doc_len_norm[doc_idx]))
+                raw_scores[doc_idx] = raw_scores.get(doc_idx, 0.0) + score_inc
 
-            doc_score = 0.0
-            for term in q_tokens:
-                if term in tf_map:
-                    tf = tf_map[term]
-                    idf = self.idf.get(term, 0.5)
-                    denom = tf + self.k1 * (
-                        1.0 - self.b + self.b * (doc_len / max(1.0, self.avg_doc_len))
-                    )
-                    num = tf * (self.k1 + 1.0)
-                    doc_score += idf * (num / denom)
+        if not raw_scores:
+            return []
 
-            raw_scores[i] = doc_score
+        scored_pairs: List[Tuple[int, str, float]] = []
+        for doc_idx, raw_s in raw_scores.items():
+            if raw_s <= 0:
+                continue
+            doc = self.corpus_docs[doc_idx]
+            if where_filter and not _matches_where_filter(doc, where_filter):
+                continue
+            normalized_score = min(1.0, round(raw_s / norm_factor, 4))
+            scored_pairs.append((doc_idx, doc.chunk_id, normalized_score))
 
-        # Normalize score into [0.0, 1.0] range
-        scored: List[tuple[RetrievedChunk, float]] = []
-        for i, raw_s in enumerate(raw_scores):
-            if raw_s > 0:
-                normalized_score = min(1.0, round(raw_s / norm_factor, 4))
-                scored.append((self.corpus_docs[i], normalized_score))
-
-        scored.sort(key=lambda x: x[1], reverse=True)
-        return scored[:top_k]
+        # Deterministic ordering: highest score first, then chunk_id ascending
+        # Only copy the top_k RetrievedChunk Pydantic models to minimize allocations
+        scored_pairs.sort(key=lambda x: (-x[2], x[1]))
+        return [
+            (self.corpus_docs[doc_idx].model_copy(update={"score": score}), score)
+            for doc_idx, _, score in scored_pairs[:top_k]
+        ]
 
 
 class MedicalRetriever:
@@ -158,38 +218,58 @@ class MedicalRetriever:
         )
         self.bm25_index = BM25SearchIndex()
         self._bm25_initialized = False
+        self._synced_generation: int = -1
+        self._synced_count: int = -1
+        self._sync_lock = threading.RLock()
+
+    def invalidate_cache(self) -> None:
+        """Marks the in-memory BM25 index stale so it rebuilds on next lexical/hybrid query."""
+        with self._sync_lock:
+            self._bm25_initialized = False
+            self._synced_generation = -1
+            self._synced_count = -1
 
     def _sync_bm25_index(self) -> None:
-        """Initializes or updates the in-memory BM25 index from ChromaDB documents."""
-        count = self.vector_store.count()
-        if count == 0:
-            self.vector_store.seed_initial_knowledge_base()
+        """Initializes or rebuilds the in-memory BM25 index whenever ChromaDB mutates."""
+        with self._sync_lock:
             count = self.vector_store.count()
+            if count == 0:
+                self.vector_store.seed_initial_knowledge_base()
+                count = self.vector_store.count()
 
-        if not self._bm25_initialized and count > 0:
-            all_docs = self.vector_store.collection.get(include=["documents", "metadatas"])
-            docs_list = all_docs.get("documents", [])
-            ids_list = all_docs.get("ids", [])
-            meta_list = all_docs.get("metadatas", [])
+            current_gen = getattr(self.vector_store, "generation", 0)
+            needs_rebuild = (
+                not self._bm25_initialized
+                or self._synced_generation != current_gen
+                or self._synced_count != count
+            )
 
-            chunk_objects = []
-            for cid, doc_text, meta in zip(ids_list, docs_list, meta_list):
-                meta = meta or {}
-                chunk_objects.append(
-                    RetrievedChunk(
-                        chunk_id=cid,
-                        document_id=meta.get("document_id", "doc_default"),
-                        text=doc_text,
-                        score=1.0,
-                        source=meta.get("source", "Standard Guidelines"),
-                        page_number=meta.get("page_number", 1),
-                        section=meta.get("section", "General"),
-                        metadata=meta,
+            if needs_rebuild and count > 0:
+                all_docs = self.vector_store.collection.get(include=["documents", "metadatas"])
+                docs_list = all_docs.get("documents") or []
+                ids_list = all_docs.get("ids") or []
+                meta_list = all_docs.get("metadatas") or []
+
+                chunk_objects = []
+                for cid, doc_text, meta in zip(ids_list, docs_list, meta_list):
+                    meta = meta or {}
+                    chunk_objects.append(
+                        RetrievedChunk(
+                            chunk_id=cid,
+                            document_id=meta.get("document_id", "doc_default"),
+                            text=doc_text,
+                            score=1.0,
+                            source=meta.get("source", "Standard Guidelines"),
+                            page_number=meta.get("page_number", 1),
+                            section=meta.get("section", "General"),
+                            metadata=meta,
+                        )
                     )
-                )
 
-            self.bm25_index.index_documents(chunk_objects)
-            self._bm25_initialized = True
+                self.bm25_index.index_documents(chunk_objects)
+                self._bm25_initialized = True
+                self._synced_generation = current_gen
+                self._synced_count = count
 
     def retrieve_with_diagnostics(
         self,
@@ -200,7 +280,7 @@ class MedicalRetriever:
         similarity_threshold: Optional[float] = None,
     ) -> RetrievalResult:
         """Executes retrieval with full telemetry and metadata provenance."""
-        start_time = time.time()
+        start_time = time.perf_counter()
         mode = strategy or self.retrieval_mode
         threshold = (
             similarity_threshold if similarity_threshold is not None else self.similarity_threshold
@@ -210,13 +290,11 @@ class MedicalRetriever:
 
         if mode == "bm25":
             self._sync_bm25_index()
-            scored_bm25 = self.bm25_index.search(query, top_k=top_k)
+            scored_bm25 = self.bm25_index.search(query, top_k=top_k, where_filter=where_filter)
             candidates = len(scored_bm25)
-            final_chunks = []
-            for chunk, s in scored_bm25:
-                if s >= threshold:
-                    chunk.score = s
-                    final_chunks.append(chunk)
+            final_chunks = [
+                chunk.model_copy(update={"score": s}) for chunk, s in scored_bm25 if s >= threshold
+            ]
 
         elif mode == "dense":
             dense_chunks = self.vector_store.query(
@@ -237,7 +315,7 @@ class MedicalRetriever:
                 where_filter=where_filter,
                 similarity_threshold=0.0,
             )
-            bm25_results = self.bm25_index.search(query, top_k=top_k * 2)
+            bm25_results = self.bm25_index.search(query, top_k=top_k * 2, where_filter=where_filter)
             candidates = len(dense_chunks) + len(bm25_results)
 
             bm25_scores = {chunk.chunk_id: score for chunk, score in bm25_results}
@@ -250,27 +328,27 @@ class MedicalRetriever:
                 if chunk.chunk_id not in all_chunk_map:
                     all_chunk_map[chunk.chunk_id] = chunk
 
-            # Calculate absolute calibrated hybrid score
-            scored_candidates: List[tuple[RetrievedChunk, float]] = []
+            # Calculate absolute calibrated hybrid score without mutating source objects
+            scored_candidates: List[Tuple[RetrievedChunk, float]] = []
             for cid, chunk in all_chunk_map.items():
                 s_dense = dense_scores.get(cid, 0.0)
                 s_bm25 = bm25_scores.get(cid, 0.0)
 
-                # Calibrated hybrid score in [0.0, 1.0]
                 hybrid_score = round(
                     (settings.DENSE_WEIGHT * s_dense) + (settings.BM25_WEIGHT * s_bm25),
                     4,
                 )
 
                 if hybrid_score >= threshold:
-                    chunk.score = hybrid_score
-                    scored_candidates.append((chunk, hybrid_score))
+                    scored_candidates.append(
+                        (chunk.model_copy(update={"score": hybrid_score}), hybrid_score)
+                    )
 
-            # Rank by hybrid score descending
-            scored_candidates.sort(key=lambda x: x[1], reverse=True)
+            # Deterministic ranking: highest hybrid score first, then chunk_id ascending
+            scored_candidates.sort(key=lambda x: (-x[1], x[0].chunk_id))
             final_chunks = [chunk for chunk, _ in scored_candidates[:top_k]]
 
-        duration = (time.time() - start_time) * 1000
+        duration = (time.perf_counter() - start_time) * 1000.0
 
         diagnostics = RetrievalDiagnostics(
             query=query,
