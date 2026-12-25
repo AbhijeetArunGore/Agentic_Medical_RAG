@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   api:
     build:
@@ -7,23 +5,36 @@ services:
       dockerfile: Dockerfile
     container_name: agentic_medical_rag_api
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
-      - ENVIRONMENT=production
-      - MOCK_LLM=true
-      - LOG_LEVEL=INFO
-      - VECTOR_DB_PATH=/app/vector_db
-      - API_HOST=0.0.0.0
-      - API_PORT=8000
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      MOCK_LLM: ${MOCK_LLM:-true}
+      MOCK_EMBEDDINGS: ${MOCK_EMBEDDINGS:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      VECTOR_DB_PATH: /app/vector_db
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+      API_KEY: ${API_KEY:-}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8501,http://127.0.0.1:8501}
+      ENABLE_METRICS: ${ENABLE_METRICS:-true}
     volumes:
       - medical_vector_data:/app/vector_db
       - ./data:/app/data:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    cpus: "2.0"
+    stop_grace_period: 15s
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
       interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 15s
     restart: unless-stopped
 
   dashboard:
@@ -31,20 +42,42 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: agentic_medical_rag_dashboard
-    command: streamlit run app/dashboard.py --server.port=8501 --server.address=0.0.0.0
+    command:
+      [
+        "streamlit",
+        "run",
+        "app/dashboard.py",
+        "--server.port=8501",
+        "--server.address=0.0.0.0",
+        "--server.headless=true",
+      ]
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     environment:
-      - ENVIRONMENT=production
-      - MOCK_LLM=true
-      - LOG_LEVEL=INFO
-      - VECTOR_DB_PATH=/app/vector_db
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      MOCK_LLM: ${MOCK_LLM:-true}
+      MOCK_EMBEDDINGS: ${MOCK_EMBEDDINGS:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      VECTOR_DB_PATH: /app/vector_db
     volumes:
       - medical_vector_data:/app/vector_db
       - ./data:/app/data:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    cpus: "1.0"
+    stop_grace_period: 15s
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8501/_stcore/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
 volumes:
