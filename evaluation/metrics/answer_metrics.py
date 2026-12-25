@@ -100,6 +100,11 @@ def _extract_claims_from_lines(
 
     for line in lines:
         line_l = line.lower()
+        # Skip markdown/report section headers (e.g., "1. Verified Guideline Recommendations:")
+        if line.endswith(":") and not citation_patterns[0].search(line):
+            continue
+        if re.match(r"^\d+\.\s+[A-Z0-9\s\-&()]+:?\s*$", line):
+            continue
         if line_l.startswith("- [") and ("source:" in line_l or "page:" in line_l):
             continue
         if "mandatory evidence citations" in line_l or "disclaimer:" in line_l:

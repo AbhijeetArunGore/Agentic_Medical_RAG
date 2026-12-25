@@ -59,9 +59,10 @@ def main():
         expected_facts = item.get("expected_key_facts", [])
         expected_answerability = item.get("expected_answerability", "answerable")
 
-        # Patient history context based on query category
+        # Inject renal artery stenosis context only for queries that actually involve stenosis
+        # (fixes prior harness bug that erroneously injected stenosis into MED-Q022 metformin/eGFR case).
         patient_hist = ""
-        if "stenosis" in qtext.lower() or item.get("category") == "contradictory_evidence":
+        if "stenosis" in qtext.lower():
             patient_hist = "Patient has confirmed history of bilateral renal artery stenosis."
 
         initial_state = {

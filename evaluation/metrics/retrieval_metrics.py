@@ -9,7 +9,31 @@ Architectural Mechanics:
 - Correct handling of zero-relevant documents (e.g., out-of-scope/unanswerable queries).
 """
 
+import math
 from typing import List, Set, Dict, Any
+
+
+def compute_ndcg_at_k(retrieved_doc_ids: List[str], relevant_doc_ids: Set[str], k: int) -> float:
+    """Calculate binary Normalized Discounted Cumulative Gain (NDCG@K).
+
+    For out-of-scope queries (empty relevant_doc_ids): 1.0 if top-K is empty, else 0.0.
+    """
+    if k <= 0:
+        return 0.0
+    top_k = retrieved_doc_ids[:k]
+    if not relevant_doc_ids:
+        return 1.0 if len(top_k) == 0 else 0.0
+
+    dcg = 0.0
+    seen: Set[str] = set()
+    for rank, doc in enumerate(top_k, start=1):
+        if doc in relevant_doc_ids and doc not in seen:
+            seen.add(doc)
+            dcg += 1.0 / math.log2(rank + 1)
+
+    ideal_hits = min(len(relevant_doc_ids), k)
+    idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_hits + 1))
+    return dcg / idcg if idcg > 0 else 0.0
 
 
 def compute_precision_at_k(
@@ -134,6 +158,7 @@ def evaluate_retrieval_batch(
     map_sum = 0.0
     precisions_sum = {k: 0.0 for k in k_values}
     recalls_sum = {k: 0.0 for k in k_values}
+    ndcgs_sum = {k: 0.0 for k in k_values}
     retrieval_decision_acc_sum = {k: 0.0 for k in k_values}
 
     in_scope_count = sum(1 for item in predictions if item["expected_doc_ids"])
@@ -153,6 +178,7 @@ def evaluate_retrieval_batch(
         for k in k_values:
             precisions_sum[k] += compute_precision_at_k(retrieved, relevant, k)
             recalls_sum[k] += compute_recall_at_k(retrieved, relevant, k)
+            ndcgs_sum[k] += compute_ndcg_at_k(retrieved, relevant, k)
             hit = compute_hit_rate_at_k(retrieved, relevant, k)
             decision_acc = compute_retrieval_decision_accuracy_at_k(retrieved, relevant, k)
             retrieval_decision_acc_sum[k] += decision_acc
@@ -177,6 +203,7 @@ def evaluate_retrieval_batch(
     for k in k_values:
         results[f"precision@{k}"] = round(precisions_sum[k] / total_queries, 4)
         results[f"recall@{k}"] = round(recalls_sum[k] / total_queries, 4)
+        results[f"ndcg@{k}"] = round(ndcgs_sum[k] / total_queries, 4)
         results[f"retrieval_decision_accuracy@{k}"] = round(
             retrieval_decision_acc_sum[k] / total_queries, 4
         )
