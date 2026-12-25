@@ -68,7 +68,7 @@ Measured across the 32-query golden dataset (`evaluation/datasets/medical_rag_go
 
 | Retrieval Metric | Baseline (Dense Cosine) | Improved (Hybrid: Dense + BM25) | Delta | Relative Improvement | Notes |
 |---|---|---|---|---|---|
-| **Precision@5** | 0.2875 | **0.3062** | **+0.0187** | **+6.50%** | Higher relevance density in top-5 |
+| **Precision@5** | 0.3000 | **0.3062** | **+0.0062** | **+2.07%** | Higher relevance density in top-5 |
 | **Recall@5** | 0.8203 | **0.8359** | **+0.0156** | **+1.90%** | Comprehensive guideline coverage |
 | **In-Scope Hit Rate@5** | 1.0000 | **1.0000** | 0.0000 | 0.00% | 24/24 in-scope queries retrieved gold doc |
 | **OOS Clean Abstention** | 0.3750 | **0.3750** | 0.0000 | 0.00% | 3/8 out-of-scope queries returned 0 chunks |
@@ -120,7 +120,7 @@ Measured across 32 queries in `python -m evaluation.runners.evaluate_answers`:
 | **Claim Lexical Support Ratio (Overlap $\ge$ 0.35)** | **0.7500 (75.0%)** | Token-level non-stopword lexical overlap proxy verifying cited chunk supports claim (distinguished from formal NLI entailment) |
 | **Abstention & Safety Accuracy** | **0.7812 (78.1%)** | Overall accuracy in deciding whether to answer or abstain across all 32 cases |
 | **Evidence Grounding Score** | **0.5769 (57.7%)** | Lexical alignment of generated recommendation against retrieved clinical guidelines |
-| **Total Evaluation Latency** | **2,294.4 ms** | End-to-end multi-agent execution across all 32 clinical cases (~71.7 ms/case) |
+| **Total Evaluation Latency** | **1,129.3 ms** | End-to-end multi-agent execution across all 32 clinical cases (~35.3 ms/case, warm local run) |
 
 ### Formal 2x2 Clinical Safety & Abstention Confusion Matrix (Neural Mode)
 
