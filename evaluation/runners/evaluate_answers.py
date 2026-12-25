@@ -9,7 +9,6 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Dict, Any
 
 from app.agents.orchestrator import create_medical_graph
 from app.rag.retriever import MedicalRetriever

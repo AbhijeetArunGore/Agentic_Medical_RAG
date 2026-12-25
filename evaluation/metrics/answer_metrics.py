@@ -78,15 +78,6 @@ def compute_citation_correctness(
         ],  # Backward-compatible alias
         "valid_chunk_count": len(valid_chunk_ids),
     }
-    valid_count = round(existence * len(citations)) if citations else 0
-    entail = compute_claim_level_entailment(answer_text, retrieved_chunks or [])
-    return {
-        "citation_count": len(citations),
-        "valid_citations": valid_count,
-        "citation_precision": existence,
-        "claim_entailment_precision": entail["claim_entailment_precision"],
-        "valid_chunk_count": len(valid_chunk_ids),
-    }
 
 
 # Non-stopword token overlap threshold for lexical claim entailment verification.

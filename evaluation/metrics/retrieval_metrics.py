@@ -189,7 +189,5 @@ def evaluate_retrieval_batch(
         if oos_count > 0:
             results[f"oos_clean_abstention@{k}"] = round(oos_clean_abstentions[k] / oos_count, 4)
             results[f"oos_leakage@{k}"] = round(oos_leakages[k] / oos_count, 4)
-            results[f"oos_clean_abstention@{k}"] = round(oos_clean_abstentions[k] / oos_count, 4)
-            results[f"oos_leakage@{k}"] = round(oos_leakages[k] / oos_count, 4)
 
     return results
