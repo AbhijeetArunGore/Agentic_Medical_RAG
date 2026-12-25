@@ -13,7 +13,6 @@ from evaluation.metrics.answer_metrics import (
     compute_citation_correctness,
     compute_abstention_accuracy,
     compute_abstention_confusion_matrix,
-    compute_grounding_score,
 )
 
 

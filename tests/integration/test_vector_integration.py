@@ -1,8 +1,6 @@
 """Integration tests for Ingestion -> VectorStore -> Retrieval pipeline."""
 
 import pytest
-from app.rag.chunking import MedicalChunker
-from app.rag.ingestion import DocumentIngestor
 from app.rag.vector_store import VectorStoreManager
 from app.rag.retriever import MedicalRetriever
 from tests.fixtures.sample_guidelines import SAMPLE_CLINICAL_GUIDELINES
