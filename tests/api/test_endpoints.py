@@ -20,7 +20,7 @@ def test_health_endpoint():
     """Verify /health returns 200 and operational status."""
     res = health()
     assert res.status == "ok"
-    assert res.version == "1.1.0"
+    assert res.version == "1.2.0"
     assert res.environment is not None
 
 

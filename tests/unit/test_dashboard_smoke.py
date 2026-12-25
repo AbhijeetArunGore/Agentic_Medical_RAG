@@ -11,4 +11,4 @@ def test_dashboard_renders_without_exceptions():
     at = AppTest.from_file(str(DASHBOARD_PATH), default_timeout=30)
     at.run()
     assert not at.exception, f"Dashboard raised exception on load: {at.exception}"
-    assert len(at.tabs) == 3
+    assert len(at.tabs) == 4

@@ -13,7 +13,7 @@ def test_health_endpoint():
     """Test /health endpoint returns 200 OK and status ok."""
     data = health()
     assert data.status == "ok"
-    assert data.version == "1.1.0"
+    assert data.version == "1.2.0"
 
 
 def test_query_endpoint():
