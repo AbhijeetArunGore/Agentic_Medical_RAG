@@ -4,6 +4,10 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from app.utils.logger import get_logger
+
+logger = get_logger("Helpers")
+
 
 def safe_read_file(file_path: Path) -> str:
     """Safely read text content from a file path.
@@ -19,8 +23,8 @@ def safe_read_file(file_path: Path) -> str:
     try:
         with open(file_path, "r", encoding="utf-8") as f:
             return f.read()
-    except Exception as e:
-        print(f"Error reading file {file_path}: {e}")
+    except OSError as e:
+        logger.warning(f"Error reading file {file_path.name}: {e.__class__.__name__}")
         return ""
 
 
@@ -38,8 +42,8 @@ def safe_read_json(file_path: Path) -> Optional[Dict[str, Any]]:
     try:
         with open(file_path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except Exception as e:
-        print(f"Error reading JSON file {file_path}: {e}")
+    except (OSError, json.JSONDecodeError) as e:
+        logger.warning(f"Error reading JSON file {file_path.name}: {e.__class__.__name__}")
         return None
 
 

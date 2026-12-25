@@ -9,15 +9,15 @@ Architectural Mechanics:
 
 import os
 from pathlib import Path
-from typing import List
+from typing import List, Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+from pydantic import Field, SecretStr, model_validator
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 
 class Settings(BaseSettings):
-    """Application configuration with environment variable overrides."""
+    """Application configuration with environment variable overrides and startup validation."""
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
@@ -39,45 +39,72 @@ class Settings(BaseSettings):
     MOCK_LLM: bool = True
     MOCK_EMBEDDINGS: bool = False
     LOG_LEVEL: str = "INFO"
+    LOG_FORMAT: Literal["text", "json"] = "text"
 
     # API Keys & Cloud Models
     OPENAI_API_KEY: str = ""
     HUGGINGFACE_API_KEY: str = ""
+    API_KEY: SecretStr = SecretStr("")
     MODEL_NAME: str = "gpt-4o-mini"
     EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
+    LLM_REQUEST_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0.0, le=300.0)
+    LLM_MAX_RETRIES: int = Field(default=2, ge=0, le=5)
 
     # Vector Storage
     COLLECTION_NAME: str = "clinical_guidelines"
 
     # Chunking & Ingestion
-    CHUNKING_STRATEGY: str = "recursive"  # recursive, fixed, structure_aware
-    CHUNK_SIZE: int = 500
-    CHUNK_OVERLAP: int = 100
-    MAX_UPLOAD_SIZE_MB: int = 10
+    CHUNKING_STRATEGY: Literal["recursive", "fixed", "structure_aware"] = "recursive"
+    CHUNK_SIZE: int = Field(default=500, ge=50, le=10000)
+    CHUNK_OVERLAP: int = Field(default=100, ge=0, le=5000)
+    MAX_UPLOAD_SIZE_MB: int = Field(default=10, ge=1, le=100)
 
     # Retrieval Configuration
-    RETRIEVAL_MODE: str = "hybrid"  # dense, hybrid, bm25
-    RETRIEVAL_TOP_K: int = 4
-    SIMILARITY_THRESHOLD: float = 0.22
-    BM25_WEIGHT: float = 0.4
-    DENSE_WEIGHT: float = 0.6
+    RETRIEVAL_MODE: Literal["dense", "hybrid", "bm25"] = "hybrid"
+    RETRIEVAL_TOP_K: int = Field(default=4, ge=1, le=50)
+    SIMILARITY_THRESHOLD: float = Field(default=0.22, ge=0.0, le=1.0)
+    BM25_WEIGHT: float = Field(default=0.4, ge=0.0, le=1.0)
+    DENSE_WEIGHT: float = Field(default=0.6, ge=0.0, le=1.0)
 
     # Safety & Agent Guardrails
-    MAX_AGENT_ITERATIONS: int = 5
+    MAX_AGENT_ITERATIONS: int = Field(default=5, ge=1, le=20)
     ENABLE_CITATION_VALIDATION: bool = True
-    ABSTENTION_THRESHOLD: float = 0.22
+    ABSTENTION_THRESHOLD: float = Field(default=0.22, ge=0.0, le=1.0)
 
-    # API Host & Server
+    # API Host, Security & Server
     API_HOST: str = "0.0.0.0"
-    API_PORT: int = 8000
-    API_REQUEST_TIMEOUT_SECONDS: int = 30
-    CORS_ORIGINS: str = "*"
+    API_PORT: int = Field(default=8000, ge=1, le=65535)
+    API_REQUEST_TIMEOUT_SECONDS: int = Field(default=30, ge=1, le=300)
+    MAX_REQUEST_BODY_BYTES: int = Field(default=2 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    RATE_LIMIT_PER_MINUTE: int = Field(default=0, ge=0, le=10000)
+    ENABLE_METRICS: bool = True
+    CORS_ORIGINS: str = "http://localhost:8501,http://127.0.0.1:8501"
+
+    @model_validator(mode="after")
+    def validate_cross_field_constraints(self) -> "Settings":
+        if self.CHUNK_OVERLAP >= self.CHUNK_SIZE:
+            raise ValueError(
+                f"CHUNK_OVERLAP ({self.CHUNK_OVERLAP}) must be strictly less than CHUNK_SIZE ({self.CHUNK_SIZE})"
+            )
+        weight_sum = self.BM25_WEIGHT + self.DENSE_WEIGHT
+        if weight_sum <= 0.0:
+            raise ValueError("BM25_WEIGHT + DENSE_WEIGHT must be greater than 0.0")
+        return self
 
     @property
     def cors_origins_list(self) -> List[str]:
-        if self.CORS_ORIGINS == "*":
+        if self.CORS_ORIGINS.strip() == "*":
             return ["*"]
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def api_key_value(self) -> str:
+        return self.API_KEY.get_secret_value().strip()
+
+    @property
+    def auth_enabled(self) -> bool:
+        val = self.api_key_value
+        return bool(val and not val.startswith("your_"))
 
     def ensure_directories(self) -> None:
         """Create necessary directories if they do not exist."""
