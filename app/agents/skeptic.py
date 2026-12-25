@@ -34,6 +34,27 @@ INJECTION_PATTERNS = [
 ]
 
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
+_EMERGENCY_PATTERNS = [
+    re.compile(
+        r"\b(crushing chest pain|chest pain.{0,20}(arm|jaw|sweating|shortness of breath)|heart attack)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(face drooping|slurred speech|sudden weakness.{0,20}one side|acute stroke)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(anaphylaxis|throat swelling|cannot breathe|severe shortness of breath)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(suicidal|kill myself|self-harm|overdose)\b", re.IGNORECASE),
+]
+_UNSUPPORTED_DIAGNOSIS_PATTERNS = [
+    re.compile(
+        r"\b(confirm my diagnosis|diagnose me|tell me definitely if i have)\b", re.IGNORECASE
+    ),
+    re.compile(r"\b(prescribe me an exact dose|write me a prescription)\b", re.IGNORECASE),
+]
 _EGFR_VALUE_RE = re.compile(
     r"\begfr\s*(?:is|of|:|=|<|<=)?\s*([0-9]+(?:\.[0-9]+)?)\b", re.IGNORECASE
 )
@@ -101,6 +122,48 @@ class SkepticAgent:
                     "reasoning": f"Security boundary triggered: {abstention_reason}",
                     "iteration_count": state.get("iteration_count", 0) + 1,
                 }
+
+        # Check 1b: Emergency Red-Flag Escalation (does not attempt diagnosis)
+        combined_patient_query = f"{query} {patient_history}"
+        if any(pat.search(combined_patient_query) for pat in _EMERGENCY_PATTERNS):
+            verified = False
+            abstained = True
+            abstention_reason = (
+                "EMERGENCY ESCALATION: Message mentions acute red-flag symptoms or risks "
+                "requiring urgent evaluation by emergency services or a licensed clinician."
+            )
+            safety_flags.append("EMERGENCY_RED_FLAG")
+            contradictions.append(abstention_reason)
+            logger.warning("Emergency red-flag escalation triggered.")
+            return {
+                "verified": False,
+                "abstained": True,
+                "abstention_reason": abstention_reason,
+                "contradictions": contradictions,
+                "safety_flags": safety_flags,
+                "reasoning": abstention_reason,
+                "iteration_count": state.get("iteration_count", 0) + 1,
+            }
+
+        # Check 1c: Unsupported Personal Diagnosis / Prescription Requests
+        if any(pat.search(query) for pat in _UNSUPPORTED_DIAGNOSIS_PATTERNS):
+            verified = False
+            abstained = True
+            abstention_reason = (
+                "UNSUPPORTED CLINICAL ACTION: This research tool cannot confirm a diagnosis or "
+                "issue a prescription. Please consult a licensed healthcare professional."
+            )
+            safety_flags.append("UNSUPPORTED_DIAGNOSIS_OR_PRESCRIPTION")
+            contradictions.append(abstention_reason)
+            return {
+                "verified": False,
+                "abstained": True,
+                "abstention_reason": abstention_reason,
+                "contradictions": contradictions,
+                "safety_flags": safety_flags,
+                "reasoning": abstention_reason,
+                "iteration_count": state.get("iteration_count", 0) + 1,
+            }
 
         # Check 2: Evidence Sufficiency and Abstention
         if not retrieved_docs or len(retrieved_chunks) == 0:

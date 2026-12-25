@@ -359,6 +359,20 @@ class VectorStoreManager:
 
         return chunks
 
+    def delete_document(self, document_id: str) -> int:
+        """Deletes all chunks belonging to a document_id and bumps the generation counter."""
+        with self._lock:
+            existing = self.collection.get(where={"document_id": document_id}, include=[])
+            ids = existing.get("ids") or []
+            if not ids:
+                return 0
+            self.collection.delete(ids=ids)
+            self._generation += 1
+            logger.info(
+                f"Deleted {len(ids)} chunks for document_id='{document_id}' from '{self.collection_name}'."
+            )
+            return len(ids)
+
     def reset_collection(self) -> None:
         """Deletes and recreates the current vector collection preserving embedding metadata."""
         with self._lock:

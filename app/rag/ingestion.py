@@ -30,6 +30,8 @@ class IngestionSummary(BaseModel):
     total_characters: int
     chunks_created: int
     duplicate: bool = False
+    ocr_used: bool = False
+    pages_extracted: int = 1
     duration_ms: float
     chunk_ids: List[str] = Field(default_factory=list)
     status: str = "success"
@@ -132,19 +134,64 @@ class DocumentIngestor:
                 import pypdf
 
                 reader = pypdf.PdfReader(str(file_path))
+                if reader.is_encrypted:
+                    raise DocumentIngestionError(
+                        f"Encrypted PDF '{file_path.name}' cannot be processed. Upload an unlocked PDF."
+                    )
+
                 for page_num, page in enumerate(reader.pages, start=1):
                     extracted = page.extract_text() or ""
                     if extracted.strip():
                         pages.append((page_num, extracted))
+
+                # Scanned PDF OCR fallback via pytesseract + embedded PDF images when no text layer exists
                 if not pages:
-                    raise DocumentIngestionError(
-                        f"No extractable text found in PDF: {file_path.name}"
-                    )
+                    ocr_pages = self._extract_pdf_with_ocr(reader, file_path.name)
+                    if ocr_pages:
+                        pages.extend(ocr_pages)
+                        self._last_ocr_used = True
+                    else:
+                        raise DocumentIngestionError(
+                            f"No extractable text or OCR-readable images found in PDF: {file_path.name}"
+                        )
+            except DocumentIngestionError:
+                raise
             except Exception as e:
-                logger.error(f"Failed to parse PDF {file_path}: {e}")
-                raise DocumentIngestionError(f"PDF extraction error: {str(e)}")
+                logger.error(f"Failed to parse PDF {file_path.name}: {e.__class__.__name__}")
+                raise DocumentIngestionError(
+                    f"Malformed or unreadable PDF '{file_path.name}'."
+                ) from e
 
         return pages
+
+    def _extract_pdf_with_ocr(self, reader: Any, filename: str) -> List[tuple]:
+        """Attempts OCR over embedded images in scanned PDF pages using pytesseract + Pillow."""
+        try:
+            import io
+            from PIL import Image
+            import pytesseract
+        except ImportError:
+            logger.info("pytesseract/Pillow unavailable; skipping OCR fallback.")
+            return []
+
+        ocr_pages: List[tuple] = []
+        for page_num, page in enumerate(reader.pages, start=1):
+            images = getattr(page, "images", None) or []
+            page_texts: List[str] = []
+            for img_file in images:
+                try:
+                    raw = img_file.data
+                    with Image.open(io.BytesIO(raw)) as pil_img:
+                        txt = pytesseract.image_to_string(pil_img) or ""
+                        if txt.strip():
+                            page_texts.append(txt.strip())
+                except Exception as exc:
+                    logger.warning(
+                        f"OCR skipped image on page {page_num} of {filename}: {exc.__class__.__name__}"
+                    )
+            if page_texts:
+                ocr_pages.append((page_num, "\n".join(page_texts)))
+        return ocr_pages
 
     def process_file(
         self,
@@ -159,8 +206,10 @@ class DocumentIngestor:
         """
         start_time = time.time()
         file_path = Path(file_path)
+        self._last_ocr_used = False
 
         pages = self.extract_text(file_path)
+        ocr_used = bool(self._last_ocr_used)
         combined_text = "\n\n".join(text for _, text in pages)
         doc_hash = hashlib.sha256(combined_text.encode("utf-8")).hexdigest()
 
@@ -177,6 +226,8 @@ class DocumentIngestor:
                 total_characters=len(combined_text),
                 chunks_created=0,
                 duplicate=True,
+                ocr_used=ocr_used,
+                pages_extracted=len(pages),
                 duration_ms=round(duration, 2),
                 status="duplicate_skipped",
             )
@@ -203,6 +254,8 @@ class DocumentIngestor:
             total_characters=len(combined_text),
             chunks_created=len(all_chunks),
             duplicate=False,
+            ocr_used=ocr_used,
+            pages_extracted=len(pages),
             duration_ms=round(duration, 2),
             chunk_ids=[c.chunk_id for c in all_chunks],
             status="success",
