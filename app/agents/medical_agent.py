@@ -33,23 +33,28 @@ class MedicalAgent:
         res = self.retriever.retrieve_with_diagnostics(query=query_text, top_k=3)
         docs = res.texts
 
+        chunk_meta = [
+            {
+                "chunk_id": c.chunk_id,
+                "score": c.score,
+                "source": c.source,
+                "page_number": c.page_number,
+            }
+            for c in res.chunks
+        ]
+
         briefing = self.generator.generate_briefing(
-            patient_id=patient_id, trends=["Query-based evaluation"], documents=docs
+            patient_id=patient_id,
+            trends=["Query-based evaluation"],
+            documents=docs,
+            retrieved_chunks=chunk_meta,
         )
 
         return {
             "query": query_text,
             "patient_id": patient_id,
             "retrieved_docs": docs,
-            "retrieved_chunks": [
-                {
-                    "chunk_id": c.chunk_id,
-                    "score": c.score,
-                    "source": c.source,
-                    "page_number": c.page_number,
-                }
-                for c in res.chunks
-            ],
+            "retrieved_chunks": chunk_meta,
             "briefing": briefing,
             "diagnostics": res.diagnostics.model_dump(),
         }

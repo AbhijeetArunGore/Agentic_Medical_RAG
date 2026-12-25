@@ -9,7 +9,6 @@ Architectural Mechanics:
 """
 
 from typing import Dict, Any, List
-from app.utils.config import settings
 from app.utils.logger import get_logger
 
 logger = get_logger("Scribe")

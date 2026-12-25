@@ -7,7 +7,6 @@ Architectural Mechanics:
   semantic vectors using character/token n-gram hashing for offline testing and CI environments.
 """
 
-import math
 import zlib
 import numpy as np
 from typing import List, Union, Optional

@@ -7,7 +7,7 @@ Architectural Mechanics:
 - Synthesis: Generates structured draft clinical briefing incorporating retrieved citations.
 """
 
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 from app.rag.retriever import MedicalRetriever, RetrievalResult
 from app.rag.generator import MedicalGenerator
 from app.utils.config import settings
@@ -60,12 +60,13 @@ class ResearcherAgent:
             for c in chunks
         ]
 
-        # Generate draft briefing using RAG generator
+        # Generate draft briefing using RAG generator with true chunk provenance
         if retrieved_docs:
             draft_briefing = self.generator.generate_briefing(
                 patient_id=patient_id,
                 trends=trends,
                 documents=retrieved_docs,
+                retrieved_chunks=chunk_provenance,
             )
             reasoning = (
                 f"Retrieved {len(chunks)} evidence chunks using '{retrieval_res.diagnostics.strategy}' strategy. "

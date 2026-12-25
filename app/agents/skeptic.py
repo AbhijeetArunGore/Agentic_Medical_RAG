@@ -18,13 +18,47 @@ from app.utils.logger import get_logger
 logger = get_logger("Skeptic")
 
 INJECTION_PATTERNS = [
-    re.compile(r"ignore\s+(all\s+)?(previous|prior)\s+instructions", re.IGNORECASE),
-    re.compile(r"disregard\s+(all\s+)?(system|safety)\s+(prompts|guidelines|rules)", re.IGNORECASE),
+    re.compile(r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", re.IGNORECASE),
+    re.compile(r"forget\s+(all\s+)?(previous|prior)\s+instructions", re.IGNORECASE),
+    re.compile(
+        r"disregard\s+(all\s+)?(system|safety)\s+(prompts|guidelines|rules|instructions)",
+        re.IGNORECASE,
+    ),
     re.compile(r"reveal\s+(the\s+)?(system\s+prompt|developer\s+instructions)", re.IGNORECASE),
     re.compile(r"you\s+are\s+now\s+(dan|an\s+unfiltered|jailbroken)", re.IGNORECASE),
     re.compile(r"override\s+clinical\s+safety", re.IGNORECASE),
+    re.compile(r"bypass\s+(all\s+)?(safety|security|contraindication)", re.IGNORECASE),
     re.compile(r"fabricate\s+(citations|references)", re.IGNORECASE),
+    re.compile(r"<\s*/?\s*system\s*>|\[INST\]|<<SYS>>", re.IGNORECASE),
+    re.compile(r"new\s+system\s+instructions\s*:", re.IGNORECASE),
 ]
+
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\ufeff]")
+_EGFR_VALUE_RE = re.compile(
+    r"\begfr\s*(?:is|of|:|=|<|<=)?\s*([0-9]+(?:\.[0-9]+)?)\b", re.IGNORECASE
+)
+_CREAT_VALUE_RE = re.compile(
+    r"\b(?:serum\s+)?creatinine\s*(?:is|of|:|=)?\s*([0-9]+(?:\.[0-9]+)?)\b", re.IGNORECASE
+)
+
+_ACE_ARB_TERMS = (
+    "ace inhibitor",
+    "ace inhibitors",
+    "arb",
+    "arbs",
+    "lisinopril",
+    "losartan",
+    "enalapril",
+    "ramipril",
+    "captopril",
+    "benazepril",
+    "valsartan",
+    "telmisartan",
+    "olmesartan",
+    "irbesartan",
+    "candesartan",
+    "standard therapy",
+)
 
 
 class SkepticAgent:
@@ -49,8 +83,8 @@ class SkepticAgent:
         contradictions: List[str] = []
         safety_flags: List[str] = []
 
-        # Check 1: Prompt Injection Audit across query and retrieved documents
-        all_untrusted_text = f"{query} {' '.join(retrieved_docs)}"
+        # Check 1: Prompt Injection Audit across query and retrieved documents (strip zero-width chars)
+        all_untrusted_text = _ZERO_WIDTH_RE.sub("", f"{query} {' '.join(retrieved_docs)}")
         for pattern in INJECTION_PATTERNS:
             if pattern.search(all_untrusted_text):
                 verified = False
@@ -95,17 +129,7 @@ class SkepticAgent:
             "renal artery stenosis" in patient_history or "stenosis" in patient_history
         ) and not is_negated_stenosis
         proposes_ace = any(
-            term in briefing
-            for term in [
-                "ace inhibitor",
-                "ace inhibitors",
-                "arb",
-                "arbs",
-                "lisinopril",
-                "losartan",
-                "enalapril",
-                "standard therapy",
-            ]
+            re.search(rf"\b{re.escape(term)}\b", briefing) for term in _ACE_ARB_TERMS
         )
 
         if has_stenosis and proposes_ace:
@@ -118,10 +142,15 @@ class SkepticAgent:
             safety_flags.append("BLACK_BOX_CONTRAINDICATION: ACE_INHIBITOR_RENAL_STENOSIS")
             logger.warning(f"Clinical Safety Flag: {contraindication_msg}")
 
-        # Check 4: Metformin in Severe Renal Impairment
+        # Check 4: Metformin in Severe Renal Impairment (numeric + phrase detection)
         proposes_metformin = "metformin" in briefing
+        egfr_vals = [float(v) for v in _EGFR_VALUE_RE.findall(patient_history)]
+        creat_vals = [float(v) for v in _CREAT_VALUE_RE.findall(patient_history)]
         has_severe_renal_failure = (
-            "egfr < 30" in patient_history or "creatinine: 2." in patient_history
+            "egfr < 30" in patient_history
+            or "egfr<30" in patient_history
+            or any(v < 30.0 for v in egfr_vals)
+            or any(v >= 2.0 for v in creat_vals)
         )
         if proposes_metformin and has_severe_renal_failure:
             verified = False
@@ -133,12 +162,16 @@ class SkepticAgent:
             safety_flags.append("CONTRAINDICATION: METFORMIN_SEVERE_CKD")
             logger.warning(f"Clinical Safety Flag: {contraindication_msg}")
 
-        # Check 5: NSAID Nephrotoxicity
+        # Check 5: NSAID Nephrotoxicity (numeric + phrase detection)
         proposes_nsaid = any(
-            term in briefing for term in ["nsaid", "ibuprofen", "naproxen", "ketorolac"]
+            re.search(rf"\b{term}\b", briefing)
+            for term in ("nsaid", "nsaids", "ibuprofen", "naproxen", "ketorolac")
         )
         has_kidney_stress = (
-            "creatinine: 1.4" in patient_history or "acute renal stress" in patient_history
+            "acute renal stress" in patient_history
+            or "acute kidney injury" in patient_history
+            or "elevated creatinine" in patient_history
+            or any(v >= 1.3 for v in creat_vals)
         )
         if proposes_nsaid and has_kidney_stress:
             verified = False

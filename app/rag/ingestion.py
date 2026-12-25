@@ -51,10 +51,41 @@ class DocumentIngestor:
         self,
         chunker: Optional[MedicalChunker] = None,
         max_file_size_bytes: int = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024,
+        allowed_base_dirs: Optional[List[Path]] = None,
     ):
         self.chunker = chunker or MedicalChunker()
         self.max_file_size_bytes = max_file_size_bytes
+        self.allowed_base_dirs = (
+            [Path(d).resolve() for d in allowed_base_dirs] if allowed_base_dirs else None
+        )
         self._ingested_hashes: Dict[str, str] = {}  # hash -> document_id
+
+    _BLOCKED_FILENAMES = {".env", ".env.local", "id_rsa", "id_ed25519"}
+
+    def _validate_path_safety(self, file_path: Path) -> Path:
+        """Validates against null bytes, sensitive filenames, and directory traversal."""
+        raw_str = str(file_path)
+        if "\x00" in raw_str:
+            raise DocumentIngestionError("Invalid file path containing null byte.")
+
+        resolved = file_path.resolve()
+        if resolved.name.lower() in self._BLOCKED_FILENAMES or resolved.name.lower().startswith(
+            ".env."
+        ):
+            if resolved.name.lower() != ".env.example":
+                raise DocumentIngestionError(
+                    f"Access to protected configuration file '{resolved.name}' is forbidden."
+                )
+
+        if self.allowed_base_dirs is not None:
+            if not any(
+                resolved == base or resolved.is_relative_to(base) for base in self.allowed_base_dirs
+            ):
+                raise DocumentIngestionError(
+                    f"Path traversal rejected: '{file_path.name}' is outside allowed directories."
+                )
+
+        return resolved
 
     def extract_text(self, file_path: Path) -> List[tuple]:
         """Extract text content and page numbers from supported file types.
@@ -62,9 +93,11 @@ class DocumentIngestor:
         Returns:
             List of (page_number: int, page_text: str) tuples.
         """
-        file_path = Path(file_path)
+        file_path = self._validate_path_safety(Path(file_path))
         if not file_path.exists():
-            raise DocumentIngestionError(f"File not found: {file_path}")
+            raise DocumentIngestionError(f"File not found: {file_path.name}")
+        if not file_path.is_file():
+            raise DocumentIngestionError(f"Path is not a regular file: {file_path.name}")
 
         file_size = file_path.stat().st_size
         if file_size == 0:
