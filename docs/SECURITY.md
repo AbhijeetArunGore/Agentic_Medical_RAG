@@ -17,8 +17,9 @@
 | **Path Traversal Protection** | `DocumentIngestor._validate_path_safety` rejects null bytes, sensitive config files (`.env*`, `id_rsa`, `id_ed25519`), and paths outside `allowed_base_dirs`. | `test_path_traversal_blocks_existing_outside_file_and_env` |
 | **Prompt Injection Defense** | `SkepticAgent` strips zero-width characters and scans queries + retrieved documents for instruction-override phrases, DAN jailbreaks, and delimiter spoofing (`<system>`, `[INST]`, `<<SYS>>`). `MedicalGenerator.format_prompt()` wraps retrieved text inside `<retrieved_evidence untrusted="true">`. | `test_prompt_injection_variants_and_zero_width_evasion`, `test_generator_prompt_delimiters_and_chunk_ref_provenance` |
 | **Clinical Contraindication Gates** | `SkepticAgent` checks ACEi/ARB class (including `ramipril`, `valsartan`, `telmisartan`, etc.) in renal artery stenosis, numeric `eGFR < 30` or `creatinine >= 2.0` for metformin, and `creatinine >= 1.3` / AKI for NSAIDs. | `test_numeric_contraindications_and_expanded_arb_detection` |
-| **Secret Scanning** | Gitleaks scanned 67 commits / 439 KB in Git history with **0 leaks found**. CI workflow adds `gitleaks/gitleaks-action@v2` and `pip-audit`. | Verified locally via `gitleaks detect` |
-| **Container Hardening** | Multi-stage Dockerfile running as non-root `appuser` (UID `10001`, `/usr/sbin/nologin`); `docker-compose.yml` adds `no-new-privileges:true`, `cap_drop: [ALL]`, resource limits, and localhost port binding (`127.0.0.1`). | Static inspection (Docker daemon not running locally) |
+| **Dependency Advisory Triage** | All 14 `pip-audit` advisories (8 unique IDs across `chromadb 1.5.9`, `pillow 13.0.0`, `orjson 3.13.0`) individually analyzed with zero patched upstream PyPI releases as of 2026-12-26. OCR path hardened against mode-`I`/`F` images and >25 MP decompression bombs. | [docs/SECURITY_ADVISORIES.md](SECURITY_ADVISORIES.md), `tests/unit/test_ollama_and_ocr.py` |
+| **Secret Scanning** | Gitleaks scans Git history with **0 leaks found**. CI workflow adds `gitleaks/gitleaks-action@v2` and `pip-audit`. | Verified locally & in GitHub Actions `security.yml` |
+| **Container Hardening** | Multi-stage Dockerfile running as non-root `appuser` (UID `10001`, `/usr/sbin/nologin`); `docker-compose.yml` adds `no-new-privileges:true`, `cap_drop: [ALL]`, resource limits, and localhost port binding (`127.0.0.1`). | Image build **PASS** in CI `docker-build`; local Compose runtime **BLOCKED** (Docker daemon stopped) |
 | **Privacy-Safe Logging & Telemetry** | Retriever logs SHA-256 query prefix + length (not raw query text); Historian logs query length; Prometheus `/metrics` labels only low-cardinality operational keys (zero patient IDs, queries, or secrets). | `test_metrics_endpoint_is_privacy_safe`, `test_retriever_logs_do_not_expose_raw_query` |
 | **SAST & Secret Scanning** | `bandit -r app -ll` exits `0` (**0 Medium, 0 High** after defaulting `API_HOST=127.0.0.1`); `gitleaks detect` reports **0 leaks**. | Verified locally |
 
@@ -26,8 +27,9 @@
 
 ## Known Security Limitations
 
-1. **Regex-based prompt injection detection** can be bypassed by sophisticated paraphrasing or non-English payloads; it is a defense-in-depth layer, not a guarantee.
-2. **In-memory rate limiting** resets on restart and is per-process; production multi-replica deployments should enforce limits at an API gateway or Redis-backed limiter.
-3. **Authentication ≠ Multi-User Authorization (RBAC):** `API_KEY` / `API_KEYS` are shared secrets suitable for single-user or trusted-service staging demos. `tenant_id` provides logical metadata filtering on `/documents` and `/documents/ingest`, **not** cryptographically enforced per-user access control (no user DB, OAuth/JWT, or audit database yet).
-4. **No streaming body-size enforcement** for chunked `Transfer-Encoding` requests lacking `Content-Length` (enforce at reverse proxy).
-5. **Document upload endpoint** is raw JSON text (`POST /documents/ingest`); multipart binary upload is not exposed over HTTP.
+1. **Open upstream dependency advisories (14 entries / 8 unique IDs):** No patched releases exist yet on PyPI for `chromadb 1.5.9`, `pillow 13.0.0`, or `orjson 3.13.0`. Embedded-only ChromaDB and OCR hardening reduce direct exploitability; see [docs/SECURITY_ADVISORIES.md](SECURITY_ADVISORIES.md) for the full disposition table.
+2. **Regex-based prompt injection detection** can be bypassed by sophisticated paraphrasing or non-English payloads; it is a defense-in-depth layer, not a guarantee.
+3. **In-memory rate limiting** resets on restart and is per-process; production multi-replica deployments should enforce limits at an API gateway or Redis-backed limiter.
+4. **Scoped API Keys (`API_KEY_SCOPES`) vs Full IdP:** `API_KEY_SCOPES` provides credential-derived RBAC (`admin`/`user`/`reader`) and tenant ownership checks without relying on client-supplied headers, while legacy `API_KEY`/`API_KEYS` remains shared-secret auth for single-user dev. Production deployments should adopt OAuth2/OIDC + external secrets manager.
+5. **No streaming body-size enforcement** for chunked `Transfer-Encoding` requests lacking `Content-Length` (enforce at reverse proxy).
+6. **Binary PDF OCR** runs synchronously via `pytesseract` when installed; malformed/oversized/mode-`I`/`F` images are guarded in `app/rag/ingestion.py`.
