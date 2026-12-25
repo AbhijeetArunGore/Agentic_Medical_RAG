@@ -12,7 +12,8 @@ import hashlib
 import json
 import time
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from app.rag.chunking import MedicalChunker, TextChunk
@@ -33,36 +34,34 @@ class IngestionSummary(BaseModel):
     ocr_used: bool = False
     pages_extracted: int = 1
     duration_ms: float
-    chunk_ids: List[str] = Field(default_factory=list)
+    chunk_ids: list[str] = Field(default_factory=list)
     status: str = "success"
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class DocumentIngestionError(Exception):
     """Base exception for document ingestion failures."""
 
-    pass
-
 
 class DocumentIngestor:
     """Production-grade document validation, extraction, chunking, and indexing engine."""
 
-    SUPPORTED_EXTENSIONS = {".txt", ".md", ".json", ".pdf"}
+    SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({".txt", ".md", ".json", ".pdf"})
 
     def __init__(
         self,
-        chunker: Optional[MedicalChunker] = None,
+        chunker: MedicalChunker | None = None,
         max_file_size_bytes: int = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024,
-        allowed_base_dirs: Optional[List[Path]] = None,
+        allowed_base_dirs: list[Path] | None = None,
     ):
         self.chunker = chunker or MedicalChunker()
         self.max_file_size_bytes = max_file_size_bytes
         self.allowed_base_dirs = (
             [Path(d).resolve() for d in allowed_base_dirs] if allowed_base_dirs else None
         )
-        self._ingested_hashes: Dict[str, str] = {}  # hash -> document_id
+        self._ingested_hashes: dict[str, str] = {}  # hash -> document_id
 
-    _BLOCKED_FILENAMES = {".env", ".env.local", "id_rsa", "id_ed25519"}
+    _BLOCKED_FILENAMES: frozenset[str] = frozenset({".env", ".env.local", "id_rsa", "id_ed25519"})
 
     def _validate_path_safety(self, file_path: Path) -> Path:
         """Validates against null bytes, sensitive filenames, and directory traversal."""
@@ -71,25 +70,24 @@ class DocumentIngestor:
             raise DocumentIngestionError("Invalid file path containing null byte.")
 
         resolved = file_path.resolve()
-        if resolved.name.lower() in self._BLOCKED_FILENAMES or resolved.name.lower().startswith(
-            ".env."
-        ):
-            if resolved.name.lower() != ".env.example":
-                raise DocumentIngestionError(
-                    f"Access to protected configuration file '{resolved.name}' is forbidden."
-                )
+        if (
+            resolved.name.lower() in self._BLOCKED_FILENAMES
+            or resolved.name.lower().startswith(".env.")
+        ) and resolved.name.lower() != ".env.example":
+            raise DocumentIngestionError(
+                f"Access to protected configuration file '{resolved.name}' is forbidden."
+            )
 
-        if self.allowed_base_dirs is not None:
-            if not any(
-                resolved == base or resolved.is_relative_to(base) for base in self.allowed_base_dirs
-            ):
-                raise DocumentIngestionError(
-                    f"Path traversal rejected: '{file_path.name}' is outside allowed directories."
-                )
+        if self.allowed_base_dirs is not None and not any(
+            resolved == base or resolved.is_relative_to(base) for base in self.allowed_base_dirs
+        ):
+            raise DocumentIngestionError(
+                f"Path traversal rejected: '{file_path.name}' is outside allowed directories."
+            )
 
         return resolved
 
-    def extract_text(self, file_path: Path) -> List[tuple]:
+    def extract_text(self, file_path: Path) -> list[tuple]:
         """Extract text content and page numbers from supported file types.
 
         Returns:
@@ -112,18 +110,18 @@ class DocumentIngestor:
         suffix = file_path.suffix.lower()
         if suffix not in self.SUPPORTED_EXTENSIONS:
             raise DocumentIngestionError(
-                f"Unsupported file format '{suffix}'. Allowed: {sorted(list(self.SUPPORTED_EXTENSIONS))}"
+                f"Unsupported file format '{suffix}'. Allowed: {sorted(self.SUPPORTED_EXTENSIONS)}"
             )
 
-        pages: List[tuple] = []
+        pages: list[tuple] = []
 
         if suffix in {".txt", ".md"}:
-            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+            with open(file_path, encoding="utf-8", errors="replace") as f:
                 text = f.read()
             pages.append((1, text))
 
         elif suffix == ".json":
-            with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+            with open(file_path, encoding="utf-8", errors="replace") as f:
                 data = json.load(f)
             # Normalize JSON into structured clinical text
             text = json.dumps(data, indent=2)
@@ -164,20 +162,21 @@ class DocumentIngestor:
 
         return pages
 
-    def _extract_pdf_with_ocr(self, reader: Any, filename: str) -> List[tuple]:
+    def _extract_pdf_with_ocr(self, reader: Any, filename: str) -> list[tuple]:
         """Attempts OCR over embedded images in scanned PDF pages using pytesseract + Pillow."""
         try:
             import io
-            from PIL import Image
+
             import pytesseract
+            from PIL import Image
         except ImportError:
             logger.info("pytesseract/Pillow unavailable; skipping OCR fallback.")
             return []
 
-        ocr_pages: List[tuple] = []
+        ocr_pages: list[tuple] = []
         for page_num, page in enumerate(reader.pages, start=1):
             images = getattr(page, "images", None) or []
-            page_texts: List[str] = []
+            page_texts: list[str] = []
             for img_file in images:
                 try:
                     raw = img_file.data
@@ -185,7 +184,7 @@ class DocumentIngestor:
                         txt = pytesseract.image_to_string(pil_img) or ""
                         if txt.strip():
                             page_texts.append(txt.strip())
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     logger.warning(
                         f"OCR skipped image on page {page_num} of {filename}: {exc.__class__.__name__}"
                     )
@@ -196,9 +195,9 @@ class DocumentIngestor:
     def process_file(
         self,
         file_path: Path,
-        custom_document_id: Optional[str] = None,
-        extra_metadata: Optional[Dict[str, Any]] = None,
-    ) -> tuple[IngestionSummary, List[TextChunk]]:
+        custom_document_id: str | None = None,
+        extra_metadata: dict[str, Any] | None = None,
+    ) -> tuple[IngestionSummary, list[TextChunk]]:
         """Validate, extract, deduplicate, and chunk a document.
 
         Returns:
@@ -236,7 +235,7 @@ class DocumentIngestor:
         doc_id = custom_document_id or f"doc_{doc_hash[:10]}"
         self._ingested_hashes[doc_hash] = doc_id
 
-        all_chunks: List[TextChunk] = []
+        all_chunks: list[TextChunk] = []
         for page_num, page_text in pages:
             page_chunks = self.chunker.chunk_document(
                 document_id=doc_id,
@@ -270,9 +269,9 @@ class DocumentIngestor:
         self,
         text: str,
         source_name: str = "raw_input",
-        document_id: Optional[str] = None,
-        extra_metadata: Optional[Dict[str, Any]] = None,
-    ) -> tuple[IngestionSummary, List[TextChunk]]:
+        document_id: str | None = None,
+        extra_metadata: dict[str, Any] | None = None,
+    ) -> tuple[IngestionSummary, list[TextChunk]]:
         """Ingest raw in-memory clinical text strings."""
         start_time = time.time()
         if not text.strip():

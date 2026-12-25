@@ -1,8 +1,9 @@
 """Integration tests for Ingestion -> VectorStore -> Retrieval pipeline."""
 
 import pytest
-from app.rag.vector_store import VectorStoreManager
+
 from app.rag.retriever import MedicalRetriever
+from app.rag.vector_store import VectorStoreManager
 from tests.fixtures.sample_guidelines import SAMPLE_CLINICAL_GUIDELINES
 
 
@@ -98,6 +99,7 @@ def test_embedding_space_transition_guard(tmp_path):
 def test_neural_fallback_on_existing_neural_index_raises_error(tmp_path, monkeypatch):
     """Verify that when neural loading fails, fallback changes identity and raises error on existing neural index."""
     import chromadb
+
     from app.rag.embeddings import MedicalEmbeddingFunction
     from app.rag.vector_store import IncompatibleEmbeddingSpaceError
 
@@ -143,6 +145,7 @@ def test_neural_fallback_on_existing_neural_index_raises_error(tmp_path, monkeyp
 def test_legacy_unversioned_index_without_metadata_rejected(tmp_path):
     """Verify that legacy indexes lacking embedding metadata are rejected explicitly rather than silently accepted."""
     import chromadb
+
     from app.rag.embeddings import MedicalEmbeddingFunction
     from app.rag.vector_store import IncompatibleEmbeddingSpaceError
 

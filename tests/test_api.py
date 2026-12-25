@@ -1,11 +1,11 @@
 """Integration tests for FastAPI REST endpoints."""
 
 from app.api.routes import (
+    EvaluationRequest,
+    QueryRequest,
+    evaluate_patient,
     health,
     query_rag,
-    evaluate_patient,
-    QueryRequest,
-    EvaluationRequest,
 )
 
 

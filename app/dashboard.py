@@ -15,7 +15,7 @@ import sys
 import tempfile
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
@@ -84,12 +84,12 @@ def _get_backend():
     return retriever, graph, ingestor, store
 
 
-def _load_json_report(rel_path: str) -> Dict[str, Any]:
+def _load_json_report(rel_path: str) -> dict[str, Any]:
     path = BASE_DIR / rel_path
     if not path.exists():
         return {}
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, json.JSONDecodeError):
         return {}
@@ -130,7 +130,7 @@ with st.sidebar:
         index=0,
     )
 
-    if st.button("＋ New Conversation", use_container_width=True):
+    if st.button("+ New Conversation", use_container_width=True):
         new_conv = store.create_conversation(
             tenant_id=tenant_id, owner_id="ui-user", title="Clinical Q&A Session", language=lang
         )
@@ -288,7 +288,7 @@ with tab_chat:
                     st.session_state["last_state"] = final_state
                     st.session_state["last_msg_id"] = saved["message_id"]
                     conv_data = store.get_conversation(conv_id) or {"messages": []}
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     st.error(
                         f"Workflow failed safely ({exc.__class__.__name__}). Check server logs."
                     )
@@ -401,7 +401,7 @@ with tab_docs:
                     )
             except DocumentIngestionError as err:
                 st.error(f"Upload rejected: {err}")
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 st.error(f"Unexpected ingestion error ({exc.__class__.__name__}).")
 
     st.divider()
@@ -414,8 +414,8 @@ with tab_docs:
     if not ids:
         st.caption("No documents indexed yet. Upload a document above to get started.")
     else:
-        grouped: Dict[str, List[Dict[str, Any]]] = {}
-        for cid, txt, meta in zip(ids, docs_txt, metas):
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for cid, txt, meta in zip(ids, docs_txt, metas, strict=False):
             m = meta or {}
             did = str(m.get("document_id", cid))
             grouped.setdefault(did, []).append({"chunk_id": cid, "text": txt, "meta": m})

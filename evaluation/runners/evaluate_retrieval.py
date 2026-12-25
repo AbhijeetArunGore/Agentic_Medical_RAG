@@ -11,15 +11,15 @@ Outputs:
 import csv
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Any
 
 from app.rag.retriever import MedicalRetriever
 from app.rag.vector_store import VectorStoreManager
-from evaluation.metrics.retrieval_metrics import evaluate_retrieval_batch
 from app.utils.config import settings
 from app.utils.logger import get_logger
+from evaluation.metrics.retrieval_metrics import evaluate_retrieval_batch
 
 logger = get_logger("EvalRetrieval")
 
@@ -28,13 +28,13 @@ GOLDEN_SET_PATH = ROOT_DIR / "evaluation" / "datasets" / "medical_rag_golden_set
 REPORTS_DIR = ROOT_DIR / "evaluation" / "reports"
 
 
-def load_golden_set() -> List[Dict[str, Any]]:
+def load_golden_set() -> list[dict[str, Any]]:
     """Loads benchmark queries and relevant document IDs from golden set."""
     if not GOLDEN_SET_PATH.exists():
         raise FileNotFoundError(f"Golden dataset not found at {GOLDEN_SET_PATH}")
 
     dataset = []
-    with open(GOLDEN_SET_PATH, "r", encoding="utf-8") as f:
+    with open(GOLDEN_SET_PATH, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:
@@ -44,10 +44,10 @@ def load_golden_set() -> List[Dict[str, Any]]:
 
 def run_configuration_evaluation(
     retriever: MedicalRetriever,
-    dataset: List[Dict[str, Any]],
+    dataset: list[dict[str, Any]],
     strategy_name: str,
     top_k: int = 5,
-) -> tuple[Dict[str, float], List[Dict[str, Any]], float]:
+) -> tuple[dict[str, float], list[dict[str, Any]], float]:
     """Evaluates a single retrieval configuration across the golden dataset."""
     predictions = []
     t0 = time.time()
@@ -95,7 +95,7 @@ def main():
     # 1. Baseline: Dense Vector Retrieval
     print("Evaluating Baseline: Dense Cosine Vector Retrieval (Top K=5)...")
     baseline_retriever = MedicalRetriever(vector_store=vm, retrieval_mode="dense")
-    baseline_metrics, baseline_preds, baseline_time = run_configuration_evaluation(
+    baseline_metrics, _baseline_preds, baseline_time = run_configuration_evaluation(
         retriever=baseline_retriever,
         dataset=dataset,
         strategy_name="dense",
@@ -106,7 +106,7 @@ def main():
     # 2. Improved: Hybrid Retrieval (Dense + BM25 Fusion)
     print("Evaluating Improved: Hybrid Retrieval (Dense + BM25 Lexical Fusion, Top K=5)...")
     hybrid_retriever = MedicalRetriever(vector_store=vm, retrieval_mode="hybrid")
-    hybrid_metrics, hybrid_preds, hybrid_time = run_configuration_evaluation(
+    hybrid_metrics, _hybrid_preds, hybrid_time = run_configuration_evaluation(
         retriever=hybrid_retriever,
         dataset=dataset,
         strategy_name="hybrid",
@@ -142,7 +142,7 @@ def main():
 
     # Build report artifact
     report_data = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "dataset_version": "1.0.0",
         "total_test_queries": len(dataset),
         "configurations": {

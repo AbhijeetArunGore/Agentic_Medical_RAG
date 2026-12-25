@@ -1,6 +1,7 @@
 """Integration tests for end-to-end LangGraph multi-agent clinical workflow."""
 
 import uuid
+
 from app.agents.orchestrator import create_medical_graph
 from app.rag.retriever import MedicalRetriever
 from app.rag.vector_store import VectorStoreManager

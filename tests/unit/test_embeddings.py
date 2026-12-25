@@ -1,7 +1,9 @@
 """Unit tests for MedicalEmbeddingFunction and deterministic offline vectors."""
 
 import math
+
 import numpy as np
+
 from app.rag.embeddings import MedicalEmbeddingFunction, _deterministic_hash_vector
 
 

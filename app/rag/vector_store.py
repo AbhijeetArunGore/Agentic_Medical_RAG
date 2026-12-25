@@ -8,15 +8,17 @@ Architectural Mechanics:
 - Diagnostic Retrieval: Returns document texts, scores, and chunk provenance metadata.
 """
 
+import contextlib
 import threading
+from pathlib import Path
+from typing import Any
+
 import chromadb
 from chromadb.errors import NotFoundError
-from pathlib import Path
-from typing import List, Dict, Any, Optional
 from pydantic import BaseModel
 
-from app.rag.embeddings import MedicalEmbeddingFunction
 from app.rag.chunking import TextChunk
+from app.rag.embeddings import MedicalEmbeddingFunction
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
@@ -102,19 +104,17 @@ class RetrievedChunk(BaseModel):
     source: str
     page_number: int
     section: str
-    metadata: Dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
 
 
 class IncompatibleEmbeddingSpaceError(RuntimeError):
     """Raised when active embedding model does not match persisted vector collection metadata."""
 
-    pass
-
 
 class VectorStoreManager:
     """Manages persistent ChromaDB vector storage with safe lifecycle handling."""
 
-    def _build_collection_metadata(self) -> Dict[str, Any]:
+    def _build_collection_metadata(self) -> dict[str, Any]:
         """Builds canonical metadata recording the active embedding coordinate space."""
         active_model = self.embedding_function.model_identifier
         active_mode = "mock" if self.embedding_function.is_mock else "neural"
@@ -127,11 +127,11 @@ class VectorStoreManager:
 
     def __init__(
         self,
-        persist_directory: Optional[Path] = None,
-        collection_name: Optional[str] = None,
-        embedding_function: Optional[MedicalEmbeddingFunction] = None,
+        persist_directory: Path | None = None,
+        collection_name: str | None = None,
+        embedding_function: MedicalEmbeddingFunction | None = None,
         force_reseed: bool = False,
-        force_recreate: Optional[bool] = None,
+        force_recreate: bool | None = None,
     ):
         self.persist_directory = Path(persist_directory or settings.VECTOR_DB_DIR)
         self.persist_directory.mkdir(parents=True, exist_ok=True)
@@ -220,7 +220,7 @@ class VectorStoreManager:
         with self._lock:
             return self.collection.count()
 
-    def add_chunks(self, chunks: List[TextChunk]) -> int:
+    def add_chunks(self, chunks: list[TextChunk]) -> int:
         """Indexes TextChunk objects, skipping any chunks already present."""
         if not chunks:
             return 0
@@ -258,7 +258,7 @@ class VectorStoreManager:
 
     def seed_initial_knowledge_base(
         self,
-        guidelines: Optional[List[Dict[str, Any]]] = None,
+        guidelines: list[dict[str, Any]] | None = None,
         force_reseed: bool = False,
     ) -> int:
         """Seeds default clinical guidelines if not already present or if force_reseed=True."""
@@ -306,9 +306,9 @@ class VectorStoreManager:
         self,
         query_text: str,
         top_k: int = 4,
-        where_filter: Optional[Dict[str, Any]] = None,
-        similarity_threshold: Optional[float] = None,
-    ) -> List[RetrievedChunk]:
+        where_filter: dict[str, Any] | None = None,
+        similarity_threshold: float | None = None,
+    ) -> list[RetrievedChunk]:
         """Perform semantic similarity search and return structured RetrievedChunk items."""
         if self.collection.count() == 0:
             logger.info("Collection empty during query; seeding default guidelines.")
@@ -335,9 +335,11 @@ class VectorStoreManager:
             if similarity_threshold is not None
             else settings.SIMILARITY_THRESHOLD
         )
-        chunks: List[RetrievedChunk] = []
+        chunks: list[RetrievedChunk] = []
 
-        for chunk_id, doc_text, meta, dist in zip(ids, documents, metadatas, distances):
+        for chunk_id, doc_text, meta, dist in zip(
+            ids, documents, metadatas, distances, strict=False
+        ):
             # ChromaDB cosine distance: dist = 1 - cosine_similarity
             # Similarity score = 1 - dist
             similarity = max(0.0, min(1.0, 1.0 - dist))
@@ -376,10 +378,8 @@ class VectorStoreManager:
     def reset_collection(self) -> None:
         """Deletes and recreates the current vector collection preserving embedding metadata."""
         with self._lock:
-            try:
+            with contextlib.suppress(NotFoundError, ValueError):
                 self.client.delete_collection(name=self.collection_name)
-            except (NotFoundError, ValueError):
-                pass
             self.collection = self.client.get_or_create_collection(
                 name=self.collection_name,
                 embedding_function=self.embedding_function,

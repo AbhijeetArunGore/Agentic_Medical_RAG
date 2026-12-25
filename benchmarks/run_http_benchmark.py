@@ -18,9 +18,9 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -43,7 +43,7 @@ def _open_url(req: urllib.request.Request, timeout: float):
 def send_http_request(
     url: str,
     method: str = "GET",
-    payload: Optional[Dict[str, Any]] = None,
+    payload: dict[str, Any] | None = None,
     timeout: float = 10.0,
 ) -> tuple[int, float]:
     """Sends an HTTP request and measures round-trip time in milliseconds."""
@@ -64,7 +64,7 @@ def send_http_request(
     except urllib.error.HTTPError as e:
         duration_ms = (time.perf_counter() - t0) * 1000.0
         return e.code, duration_ms
-    except Exception:
+    except (OSError, TimeoutError, urllib.error.URLError):
         duration_ms = (time.perf_counter() - t0) * 1000.0
         return 500, duration_ms
 
@@ -73,11 +73,11 @@ def run_concurrent_benchmark(
     name: str,
     url: str,
     method: str = "GET",
-    payload: Optional[Dict[str, Any]] = None,
+    payload: dict[str, Any] | None = None,
     total_requests: int = 1000,
     concurrency: int = 5,
     warmup_requests: int = 50,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Executes concurrent load test with warm-up and percentile tracking."""
     print(f"\n--- Running Benchmark: {name} ---")
     print(f"  Target: {method} {url}")
@@ -91,8 +91,8 @@ def run_concurrent_benchmark(
             send_http_request(url, method=method, payload=payload, timeout=15.0)
 
     # 2. Measurement phase
-    latencies: List[float] = []
-    status_codes: Dict[int, int] = {}
+    latencies: list[float] = []
+    status_codes: dict[int, int] = {}
     successes = 0
     failures = 0
 
@@ -115,7 +115,7 @@ def run_concurrent_benchmark(
     total_time_sec = max(0.001, time.perf_counter() - t_start)
     latencies.sort()
 
-    def get_percentile(data: List[float], p: float) -> float:
+    def get_percentile(data: list[float], p: float) -> float:
         if not data:
             return 0.0
         k = (len(data) - 1) * p
@@ -188,7 +188,7 @@ def main():
         if code != 200:
             print(f"ERROR: Server at {base_url}/health returned status {code}. Aborting benchmark.")
             sys.exit(1)
-    except Exception as e:
+    except (OSError, TimeoutError, urllib.error.URLError) as e:
         print(f"ERROR: Cannot connect to {base_url}/health ({e}). Ensure server is running.")
         sys.exit(1)
 
@@ -259,7 +259,7 @@ def main():
     print("=" * 105 + "\n")
 
     report_payload = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "environment": {
             "os": sys.platform,
             "python_version": sys.version.split()[0],

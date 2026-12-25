@@ -7,20 +7,20 @@ Usage:
 import json
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from app.agents.orchestrator import create_medical_graph
 from app.rag.retriever import MedicalRetriever
-from evaluation.metrics.answer_metrics import (
-    compute_fact_coverage,
-    compute_citation_correctness,
-    compute_abstention_accuracy,
-    compute_abstention_confusion_matrix,
-    compute_grounding_score,
-)
 from app.utils.config import settings
 from app.utils.logger import get_logger
+from evaluation.metrics.answer_metrics import (
+    compute_abstention_accuracy,
+    compute_abstention_confusion_matrix,
+    compute_citation_correctness,
+    compute_fact_coverage,
+    compute_grounding_score,
+)
 
 logger = get_logger("EvalAnswers")
 
@@ -35,7 +35,7 @@ def main():
     print("=" * 80 + "\n")
 
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    with open(GOLDEN_SET_PATH, "r", encoding="utf-8") as f:
+    with open(GOLDEN_SET_PATH, encoding="utf-8") as f:
         dataset = [json.loads(line) for line in f if line.strip()]
 
     print(f"Evaluating {len(dataset)} queries across multi-agent LangGraph workflow...\n")
@@ -182,7 +182,7 @@ def main():
     print("=" * 80 + "\n")
 
     report_payload = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "total_records": len(dataset),
         "overall_metrics": {
             "fact_coverage_ratio": avg_coverage,

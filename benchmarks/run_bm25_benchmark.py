@@ -26,9 +26,9 @@ import statistics
 import sys
 import time
 import tracemalloc
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Set, Tuple
+from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -70,16 +70,16 @@ class LegacyBM25SearchIndex:
     def __init__(self, k1: float = 1.5, b: float = 0.75):
         self.k1 = k1
         self.b = b
-        self.corpus_docs: List[RetrievedChunk] = []
-        self.doc_lengths: List[int] = []
+        self.corpus_docs: list[RetrievedChunk] = []
+        self.doc_lengths: list[int] = []
         self.avg_doc_len: float = 0.0
-        self.doc_freqs: Dict[str, int] = {}
-        self.idf: Dict[str, float] = {}
+        self.doc_freqs: dict[str, int] = {}
+        self.idf: dict[str, float] = {}
 
-    def _tokenize(self, text: str) -> List[str]:
+    def _tokenize(self, text: str) -> list[str]:
         return re.findall(r"\b[a-z0-9_\-\./%]{2,}\b", text.lower())
 
-    def index_documents(self, documents: List[RetrievedChunk]) -> None:
+    def index_documents(self, documents: list[RetrievedChunk]) -> None:
         self.corpus_docs = documents
         total_docs = len(documents)
         if total_docs == 0:
@@ -89,7 +89,7 @@ class LegacyBM25SearchIndex:
         for doc in documents:
             tokens = self._tokenize(doc.text)
             self.doc_lengths.append(len(tokens))
-            unique_terms: Set[str] = set(tokens)
+            unique_terms: set[str] = set(tokens)
             for term in unique_terms:
                 self.doc_freqs[term] = self.doc_freqs.get(term, 0) + 1
         self.avg_doc_len = sum(self.doc_lengths) / max(1, total_docs)
@@ -98,7 +98,7 @@ class LegacyBM25SearchIndex:
             val = math.log((total_docs - df + 0.5) / (df + 0.5) + 1.0)
             self.idf[term] = max(0.1, val)
 
-    def search(self, query: str, top_k: int = 5) -> List[Tuple[RetrievedChunk, float]]:
+    def search(self, query: str, top_k: int = 5) -> list[tuple[RetrievedChunk, float]]:
         if not self.corpus_docs:
             return []
         q_tokens = self._tokenize(query)
@@ -109,11 +109,11 @@ class LegacyBM25SearchIndex:
             max_query_idf = 1.0
         norm_factor = max_query_idf * (self.k1 + 1.0)
 
-        raw_scores: List[float] = [0.0] * len(self.corpus_docs)
+        raw_scores: list[float] = [0.0] * len(self.corpus_docs)
         for i, doc in enumerate(self.corpus_docs):
             doc_len = self.doc_lengths[i]
             tokens = self._tokenize(doc.text)
-            tf_map: Dict[str, int] = {}
+            tf_map: dict[str, int] = {}
             for t in tokens:
                 tf_map[t] = tf_map.get(t, 0) + 1
             doc_score = 0.0
@@ -128,7 +128,7 @@ class LegacyBM25SearchIndex:
                     doc_score += idf * (num / denom)
             raw_scores[i] = doc_score
 
-        scored: List[Tuple[RetrievedChunk, float]] = []
+        scored: list[tuple[RetrievedChunk, float]] = []
         for i, raw_s in enumerate(raw_scores):
             if raw_s > 0:
                 normalized_score = min(1.0, round(raw_s / norm_factor, 4))
@@ -137,9 +137,9 @@ class LegacyBM25SearchIndex:
         return scored[:top_k]
 
 
-def build_synthetic_corpus(size: int) -> List[RetrievedChunk]:
+def build_synthetic_corpus(size: int) -> list[RetrievedChunk]:
     """Builds a deterministic synthetic clinical guideline corpus of exact length `size`."""
-    chunks: List[RetrievedChunk] = []
+    chunks: list[RetrievedChunk] = []
     for g in DEFAULT_GUIDELINES:
         if len(chunks) >= size:
             break
@@ -184,7 +184,7 @@ def build_synthetic_corpus(size: int) -> List[RetrievedChunk]:
     return chunks
 
 
-def percentile(values: List[float], p: float) -> float:
+def percentile(values: list[float], p: float) -> float:
     if not values:
         return 0.0
     k = (len(values) - 1) * p
@@ -195,12 +195,12 @@ def percentile(values: List[float], p: float) -> float:
 
 def run_index_benchmark(
     index_cls: Any,
-    corpus: List[RetrievedChunk],
-    queries: List[str],
+    corpus: list[RetrievedChunk],
+    queries: list[str],
     iterations: int,
     warmup: int,
     top_k: int = 5,
-) -> Tuple[Dict[str, Any], Dict[str, List[Tuple[str, float]]]]:
+) -> tuple[dict[str, Any], dict[str, list[tuple[str, float]]]]:
     """Indexes corpus and benchmarks search latency, throughput, and memory."""
     tracemalloc.start()
     t_idx0 = time.perf_counter()
@@ -216,7 +216,7 @@ def run_index_benchmark(
 
     # Measurement
     tracemalloc.start()
-    latencies_ms: List[float] = []
+    latencies_ms: list[float] = []
     t_total0 = time.perf_counter()
     for i in range(iterations):
         q = queries[i % len(queries)]
@@ -248,8 +248,8 @@ def run_index_benchmark(
 
 
 def verify_parity(
-    legacy_out: Dict[str, List[Tuple[str, float]]],
-    opt_out: Dict[str, List[Tuple[str, float]]],
+    legacy_out: dict[str, list[tuple[str, float]]],
+    opt_out: dict[str, list[tuple[str, float]]],
 ) -> bool:
     """Verifies identical top-K scores and chunk rankings (ignoring equal-score tie ordering)."""
     for q, leg_list in legacy_out.items():
@@ -336,7 +336,7 @@ def main() -> None:
     print("=" * 98 + "\n")
 
     payload = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "environment": {
             "python_version": platform.python_version(),
             "platform": platform.platform(),

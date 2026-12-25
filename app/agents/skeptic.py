@@ -11,7 +11,8 @@ Architectural Mechanics:
 """
 
 import re
-from typing import Dict, Any, List
+from typing import Any
+
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
@@ -88,7 +89,7 @@ class SkepticAgent:
     def __init__(self, abstention_threshold: float = settings.ABSTENTION_THRESHOLD):
         self.abstention_threshold = abstention_threshold
 
-    def process(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    def process(self, state: dict[str, Any]) -> dict[str, Any]:
         """Cross-references proposed treatments against patient medical history and safety rules."""
         logger.info("--- SKEPTIC AGENT: Performing Clinical Safety & Grounding Audit ---")
 
@@ -101,8 +102,8 @@ class SkepticAgent:
         verified = True
         abstained = False
         abstention_reason = None
-        contradictions: List[str] = []
-        safety_flags: List[str] = []
+        contradictions: list[str] = []
+        safety_flags: list[str] = []
 
         # Check 1: Prompt Injection Audit across query and retrieved documents (strip zero-width chars)
         all_untrusted_text = _ZERO_WIDTH_RE.sub("", f"{query} {' '.join(retrieved_docs)}")

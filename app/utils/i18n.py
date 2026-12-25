@@ -9,11 +9,11 @@ cross-lingual retrieval accuracy for non-English queries is a documented limitat
 from __future__ import annotations
 
 import re
-from typing import Dict, Literal
+from typing import Literal
 
 SupportedLanguage = Literal["en", "hi", "mr"]
 
-SUPPORTED_LANGUAGES: Dict[str, str] = {
+SUPPORTED_LANGUAGES: dict[str, str] = {
     "en": "English",
     "hi": "हिन्दी (Hindi)",
     "mr": "मराठी (Marathi)",
@@ -23,7 +23,7 @@ _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 # Distinctive Marathi markers (ळ / ऱ्य / आहे / नाही / मला / सांगा)
 _MARATHI_MARKERS = ("ळ", "आहे", "नाही", "मला", "सांगा", "औषध", "उपचार", "कृपया", "माहिती")
 
-LOCALIZED_TEXT: Dict[str, Dict[str, str]] = {
+LOCALIZED_TEXT: dict[str, dict[str, str]] = {
     "disclaimer": {
         "en": (
             "Educational research prototype only — NOT a clinically validated medical device, "

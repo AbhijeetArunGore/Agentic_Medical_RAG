@@ -1,8 +1,9 @@
 """High-level Medical Agent interface for direct CDS query evaluation."""
 
-from typing import Dict, Any, Optional
-from app.rag.retriever import MedicalRetriever
+from typing import Any
+
 from app.rag.generator import MedicalGenerator
+from app.rag.retriever import MedicalRetriever
 from app.utils.logger import get_logger
 
 logger = get_logger("MedicalAgent")
@@ -13,13 +14,13 @@ class MedicalAgent:
 
     def __init__(
         self,
-        retriever: Optional[MedicalRetriever] = None,
-        generator: Optional[MedicalGenerator] = None,
+        retriever: MedicalRetriever | None = None,
+        generator: MedicalGenerator | None = None,
     ):
         self.retriever = retriever or MedicalRetriever()
         self.generator = generator or MedicalGenerator()
 
-    def query(self, query_text: str, patient_id: str = "PAT-2026-X88") -> Dict[str, Any]:
+    def query(self, query_text: str, patient_id: str = "PAT-2026-X88") -> dict[str, Any]:
         """Execute single-turn medical retrieval and briefing generation.
 
         Args:

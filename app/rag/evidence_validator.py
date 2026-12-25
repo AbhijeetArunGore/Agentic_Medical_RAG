@@ -12,7 +12,7 @@ Distinguishes five verification states (heuristic lexical + rule-based, NOT form
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Literal
+from typing import Any, Literal
 
 ClaimStatus = Literal[
     "supported",
@@ -56,10 +56,10 @@ _REF_RE = re.compile(r"\[Ref:\s*([A-Za-z0-9_\-\.]+)\]", re.IGNORECASE)
 _TOKEN_RE = re.compile(r"\b[a-z0-9]{3,}\b")
 
 
-def _detect_evidence_conflicts(retrieved_chunks: List[Dict[str, Any]]) -> List[str]:
+def _detect_evidence_conflicts(retrieved_chunks: list[dict[str, Any]]) -> list[str]:
     """Detects conflicting guidance within retrieved chunks (e.g., ACEi rec vs contraindication)."""
     texts = [str(c.get("text", "")).lower() for c in retrieved_chunks]
-    conflicts: List[str] = []
+    conflicts: list[str] = []
 
     has_ace_rec = any(("ace inhibitor" in t or "arb" in t) and "recommended" in t for t in texts)
     has_ace_contra = any(
@@ -84,10 +84,10 @@ def _detect_evidence_conflicts(retrieved_chunks: List[Dict[str, Any]]) -> List[s
 
 def validate_briefing_evidence(
     draft_briefing: str,
-    retrieved_chunks: List[Dict[str, Any]],
+    retrieved_chunks: list[dict[str, Any]],
     strong_threshold: float = 0.35,
     partial_threshold: float = 0.15,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Validates claims inside a draft briefing against retrieved chunk provenance."""
     if not retrieved_chunks:
         return {
@@ -103,14 +103,14 @@ def validate_briefing_evidence(
             },
         }
 
-    chunk_map: Dict[str, str] = {}
+    chunk_map: dict[str, str] = {}
     for c in retrieved_chunks:
         cid = str(c.get("chunk_id", "")).lower()
         if cid:
             chunk_map[cid] = str(c.get("text", "")).lower()
 
     conflicts = _detect_evidence_conflicts(retrieved_chunks)
-    claim_results: List[Dict[str, Any]] = []
+    claim_results: list[dict[str, Any]] = []
     counts = {
         "supported": 0,
         "partially_supported": 0,

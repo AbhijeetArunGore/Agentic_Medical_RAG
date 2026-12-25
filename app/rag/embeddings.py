@@ -8,9 +8,9 @@ Architectural Mechanics:
 """
 
 import zlib
+
 import numpy as np
-from typing import List, Union, Optional
-from chromadb.api.types import EmbeddingFunction, Documents, Embeddings
+from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
 from app.utils.config import settings
 from app.utils.logger import get_logger
@@ -18,7 +18,7 @@ from app.utils.logger import get_logger
 logger = get_logger("Embeddings")
 
 
-def _deterministic_hash_vector(text: str, dim: int = 384) -> List[float]:
+def _deterministic_hash_vector(text: str, dim: int = 384) -> list[float]:
     """Generates a deterministic unit-normalized pseudo-embedding for zero-network testing.
 
     Uses word n-grams and process-stable CRC32 hashing so texts with overlapping medical terminology
@@ -106,7 +106,7 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
 
                 logger.info(f"Loading SentenceTransformer: {self.model_name}")
                 self._st_model = SentenceTransformer(self.model_name, local_files_only=True)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 logger.warning(
                     f"SentenceTransformer unavailable or network restricted ({e}). Using deterministic offline embeddings."
                 )
@@ -121,18 +121,18 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
             try:
                 embeddings = model.encode(input, convert_to_numpy=True, normalize_embeddings=True)
                 return embeddings.tolist()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 logger.warning(f"Error during neural embedding inference ({e}); falling back.")
 
         return [_deterministic_hash_vector(doc) for doc in input]
 
-    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
         """Convenience method for LangChain compatibility."""
         return self(texts)
 
     def embed_query(
-        self, input: Union[str, List[str], None] = None, text: Optional[str] = None
-    ) -> Union[List[List[float]], List[float]]:
+        self, input: str | list[str] | None = None, text: str | None = None
+    ) -> list[list[float]] | list[float]:
         """Embedding method compatible with both ChromaDB (input=...) and LangChain (text=...)."""
         target = input if input is not None else text
         if target is None:

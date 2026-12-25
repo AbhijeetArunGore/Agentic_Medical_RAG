@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-import app.api.routes as routes
 from app.agents.skeptic import SkepticAgent
+from app.api import routes
 from app.rag.embeddings import MedicalEmbeddingFunction
 from app.rag.ingestion import DocumentIngestionError, DocumentIngestor
 from app.rag.retriever import MedicalRetriever
@@ -51,7 +51,7 @@ def isolated_env(tmp_path, monkeypatch):
 
 
 def test_scoped_rbac_and_cross_tenant_isolation(isolated_env):
-    client, retriever, store = isolated_env
+    client, _retriever, _store = isolated_env
 
     # Reader cannot ingest
     r_denied = client.post(
@@ -93,7 +93,7 @@ def test_scoped_rbac_and_cross_tenant_isolation(isolated_env):
 
 
 def test_file_upload_lifecycle_and_validation(isolated_env):
-    client, retriever, store = isolated_env
+    client, retriever, _store = isolated_env
     hdrs = {"X-API-Key": "user-a-secret"}
 
     # Empty upload rejected
@@ -143,7 +143,7 @@ def test_file_upload_lifecycle_and_validation(isolated_env):
 
 
 def test_conversations_follow_up_and_feedback_isolation(isolated_env):
-    client, retriever, store = isolated_env
+    client, _retriever, _store = isolated_env
     hdr_a = {"X-API-Key": "user-a-secret"}
     hdr_b = {"X-API-Key": "user-b-secret"}
 

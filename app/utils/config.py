@@ -9,9 +9,10 @@ Architectural Mechanics:
 
 import os
 from pathlib import Path
-from typing import List, Literal
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Literal
+
 from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -100,7 +101,7 @@ class Settings(BaseSettings):
         return self
 
     @property
-    def cors_origins_list(self) -> List[str]:
+    def cors_origins_list(self) -> list[str]:
         if self.CORS_ORIGINS.strip() == "*":
             return ["*"]
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
@@ -110,9 +111,9 @@ class Settings(BaseSettings):
         return self.API_KEY.get_secret_value().strip()
 
     @property
-    def api_keys_list(self) -> List[str]:
+    def api_keys_list(self) -> list[str]:
         """Returns all active non-placeholder API keys (supports zero-downtime rotation)."""
-        keys: List[str] = []
+        keys: list[str] = []
         primary = self.api_key_value
         if primary and not primary.startswith("your_"):
             keys.append(primary)

@@ -1,19 +1,20 @@
 """API endpoint tests covering health, readiness, query, evaluate, and ingestion."""
 
 import pytest
+from fastapi import HTTPException
+
 from app.api.routes import (
-    health,
-    ready,
-    get_diagnostics,
-    query_rag,
+    EvaluationRequest,
+    QueryRequest,
+    RawIngestRequest,
     evaluate_patient,
+    get_diagnostics,
+    health,
     ingest_raw_text,
     list_documents,
-    QueryRequest,
-    EvaluationRequest,
-    RawIngestRequest,
+    query_rag,
+    ready,
 )
-from fastapi import HTTPException
 
 
 def test_health_endpoint():

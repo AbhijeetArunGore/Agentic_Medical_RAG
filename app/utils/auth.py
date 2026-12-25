@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hmac
 from dataclasses import dataclass
-from typing import List, Literal, Optional, Tuple
+from typing import Literal
 
 from app.utils.config import settings
 
@@ -41,9 +41,9 @@ class Principal:
         return self.is_admin() or self.tenant_id == target_tenant_id
 
 
-def load_scoped_credentials() -> List[Tuple[Principal, str]]:
+def load_scoped_credentials() -> list[tuple[Principal, str]]:
     """Loads active (Principal, secret) entries from settings."""
-    entries: List[Tuple[Principal, str]] = []
+    entries: list[tuple[Principal, str]] = []
 
     raw_scopes = getattr(settings, "API_KEY_SCOPES", None)
     scopes_str = raw_scopes.get_secret_value().strip() if raw_scopes else ""
@@ -85,7 +85,7 @@ def is_auth_configured() -> bool:
     return len(load_scoped_credentials()) > 0
 
 
-def authenticate_secret(provided_secret: str) -> Optional[Principal]:
+def authenticate_secret(provided_secret: str) -> Principal | None:
     """Verifies candidate secret against all active credentials in constant time."""
     creds = load_scoped_credentials()
     if not creds:
@@ -98,7 +98,7 @@ def authenticate_secret(provided_secret: str) -> Optional[Principal]:
     if not provided_secret:
         return None
 
-    matched: Optional[Principal] = None
+    matched: Principal | None = None
     for principal, secret in creds:
         if hmac.compare_digest(provided_secret, secret):
             matched = principal

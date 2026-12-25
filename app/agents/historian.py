@@ -8,7 +8,8 @@ Architectural Mechanics:
 """
 
 import re
-from typing import Dict, Any, List
+from typing import Any
+
 from app.utils.config import settings
 from app.utils.helpers import safe_read_file
 from app.utils.logger import get_logger
@@ -22,7 +23,7 @@ class HistorianAgent:
     def __init__(self, model: str = settings.MODEL_NAME):
         self.model = model
 
-    def process(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    def process(self, state: dict[str, Any]) -> dict[str, Any]:
         """Processes patient history in state or from unstructured record files.
 
         Returns updated state with extracted clinical trends and refined diagnostic query.
@@ -43,7 +44,7 @@ class HistorianAgent:
         patient_history = patient_history or ""
 
         # 2. Extract laboratory markers and vitals trends
-        trends: List[str] = []
+        trends: list[str] = []
 
         # Creatinine trend detection
         creat_matches = re.findall(

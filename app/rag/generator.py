@@ -12,7 +12,8 @@ Architectural Mechanics:
 import random
 import re
 import time
-from typing import List, Optional, Dict, Any
+from typing import Any
+
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
@@ -25,7 +26,7 @@ class MedicalGenerator:
     def __init__(self, model_name: str = settings.MODEL_NAME):
         self.model_name = model_name
 
-    def format_prompt(self, patient_id: str, trends: List[str], documents: List[str]) -> str:
+    def format_prompt(self, patient_id: str, trends: list[str], documents: list[str]) -> str:
         """Format input parameters into a structured, injection-hardened synthesis prompt.
 
         Retrieved documents are explicitly delimited as untrusted reference data so they
@@ -57,7 +58,7 @@ Strict Rules:
         self,
         doc_index: int,
         default_ref: str,
-        retrieved_chunks: Optional[List[Dict[str, Any]]],
+        retrieved_chunks: list[dict[str, Any]] | None,
     ) -> str:
         """Returns the real chunk_id when provenance metadata is supplied."""
         if retrieved_chunks and doc_index < len(retrieved_chunks):
@@ -76,7 +77,7 @@ Strict Rules:
             max_retries=0,
         )
         max_attempts = settings.LLM_MAX_RETRIES + 1
-        last_exc: Optional[Exception] = None
+        last_exc: Exception | None = None
 
         for attempt in range(max_attempts):
             try:
@@ -117,9 +118,9 @@ Strict Rules:
     def generate_briefing(
         self,
         patient_id: str,
-        trends: List[str],
-        documents: List[str],
-        retrieved_chunks: Optional[List[Dict[str, Any]]] = None,
+        trends: list[str],
+        documents: list[str],
+        retrieved_chunks: list[dict[str, Any]] | None = None,
     ) -> str:
         """Generate evidence-grounded clinical briefing string."""
         logger.info(f"Generating clinical briefing for patient {patient_id}")
@@ -132,13 +133,13 @@ Strict Rules:
             try:
                 prompt = self.format_prompt(patient_id, trends, documents)
                 return self._call_cloud_llm_with_retry(prompt)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 logger.warning(
                     f"Cloud LLM invocation failed ({e.__class__.__name__}). Falling back to deterministic synthesis."
                 )
 
         # Mode A: Deterministic Evidence-Extracting Synthesizer
-        evidence_statements: List[str] = []
+        evidence_statements: list[str] = []
 
         for idx, doc in enumerate(documents):
             doc_clean = doc.strip()
@@ -193,7 +194,7 @@ Strict Rules:
             "",
             "1. Verified Guideline Recommendations:",
         ]
-        for idx, stmt in enumerate(evidence_statements, start=1):
+        for stmt in evidence_statements:
             briefing_lines.append(f"   - {stmt}")
 
         if trends:

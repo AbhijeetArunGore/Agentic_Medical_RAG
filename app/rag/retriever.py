@@ -8,16 +8,17 @@ Architectural Mechanics:
 - Provenance Preservation: Preserves chunk IDs, source literature, page numbers, and scores.
 """
 
-from collections import Counter
 import hashlib
 import math
 import re
 import threading
 import time
-from typing import List, Dict, Any, Optional, Tuple
+from collections import Counter
+from typing import Any
+
 from pydantic import BaseModel, Field
 
-from app.rag.vector_store import VectorStoreManager, RetrievedChunk
+from app.rag.vector_store import RetrievedChunk, VectorStoreManager
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
@@ -149,7 +150,7 @@ def _safe_query_digest(query: str) -> str:
     return f"sha256:{digest} len={len(query)}"
 
 
-def _matches_where_filter(chunk: RetrievedChunk, where_filter: Optional[Dict[str, Any]]) -> bool:
+def _matches_where_filter(chunk: RetrievedChunk, where_filter: dict[str, Any] | None) -> bool:
     """Evaluates simple equality ChromaDB-style metadata filters on a chunk."""
     if not where_filter:
         return True
@@ -183,20 +184,20 @@ class RetrievalDiagnostics(BaseModel):
     candidates_retrieved: int
     chunks_retained: int
     duration_ms: float
-    top_scores: List[float] = Field(default_factory=list)
-    chunk_ids: List[str] = Field(default_factory=list)
-    sources: List[str] = Field(default_factory=list)
-    sections: List[str] = Field(default_factory=list)
+    top_scores: list[float] = Field(default_factory=list)
+    chunk_ids: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    sections: list[str] = Field(default_factory=list)
 
 
 class RetrievalResult(BaseModel):
     """Complete retrieval output bundle separating text from diagnostic metadata."""
 
-    chunks: List[RetrievedChunk]
+    chunks: list[RetrievedChunk]
     diagnostics: RetrievalDiagnostics
 
     @property
-    def texts(self) -> List[str]:
+    def texts(self) -> list[str]:
         return [c.text for c in self.chunks]
 
 
@@ -213,22 +214,22 @@ class BM25SearchIndex:
         self.k1 = k1
         self.b = b
         self.remove_stopwords = remove_stopwords
-        self.corpus_docs: List[RetrievedChunk] = []
-        self.doc_lengths: List[int] = []
-        self._doc_len_norm: List[float] = []
+        self.corpus_docs: list[RetrievedChunk] = []
+        self.doc_lengths: list[int] = []
+        self._doc_len_norm: list[float] = []
         self.avg_doc_len: float = 0.0
-        self.doc_freqs: Dict[str, int] = {}
-        self.idf: Dict[str, float] = {}
-        self.postings: Dict[str, List[Tuple[int, int]]] = {}
+        self.doc_freqs: dict[str, int] = {}
+        self.idf: dict[str, float] = {}
+        self.postings: dict[str, list[tuple[int, int]]] = {}
 
-    def _tokenize(self, text: str) -> List[str]:
+    def _tokenize(self, text: str) -> list[str]:
         """Normalize and tokenize text into lowercase word tokens."""
         tokens = _TOKEN_RE.findall(text.lower())
         if self.remove_stopwords:
             return [t for t in tokens if t not in _DEFAULT_STOPWORDS]
         return tokens
 
-    def index_documents(self, documents: List[RetrievedChunk]) -> None:
+    def index_documents(self, documents: list[RetrievedChunk]) -> None:
         """Build precomputed IDF table and inverted posting lists."""
         self.corpus_docs = list(documents)
         self.doc_lengths = []
@@ -270,8 +271,8 @@ class BM25SearchIndex:
         self,
         query: str,
         top_k: int = 5,
-        where_filter: Optional[Dict[str, Any]] = None,
-    ) -> List[Tuple[RetrievedChunk, float]]:
+        where_filter: dict[str, Any] | None = None,
+    ) -> list[tuple[RetrievedChunk, float]]:
         """Compute BM25 scores for the query using inverted posting lists.
 
         Returns:
@@ -292,7 +293,7 @@ class BM25SearchIndex:
             max_query_idf = 1.0
         norm_factor = max_query_idf * k1_plus_1
 
-        raw_scores: Dict[int, float] = {}
+        raw_scores: dict[int, float] = {}
         postings = self.postings
         idf_map = self.idf
         doc_len_norm = self._doc_len_norm
@@ -309,7 +310,7 @@ class BM25SearchIndex:
         if not raw_scores:
             return []
 
-        scored_pairs: List[Tuple[int, str, float]] = []
+        scored_pairs: list[tuple[int, str, float]] = []
         for doc_idx, raw_s in raw_scores.items():
             if raw_s <= 0:
                 continue
@@ -333,10 +334,10 @@ class MedicalRetriever:
 
     def __init__(
         self,
-        vector_store: Optional[VectorStoreManager] = None,
-        retrieval_mode: Optional[str] = None,
-        similarity_threshold: Optional[float] = None,
-        min_dense_score: Optional[float] = None,
+        vector_store: VectorStoreManager | None = None,
+        retrieval_mode: str | None = None,
+        similarity_threshold: float | None = None,
+        min_dense_score: float | None = None,
         remove_stopwords: bool = True,
     ):
         self.vector_store = vector_store or VectorStoreManager()
@@ -389,7 +390,7 @@ class MedicalRetriever:
                 meta_list = all_docs.get("metadatas") or []
 
                 chunk_objects = []
-                for cid, doc_text, meta in zip(ids_list, docs_list, meta_list):
+                for cid, doc_text, meta in zip(ids_list, docs_list, meta_list, strict=False):
                     meta = meta or {}
                     chunk_objects.append(
                         RetrievedChunk(
@@ -413,9 +414,9 @@ class MedicalRetriever:
         self,
         query: str,
         top_k: int = 4,
-        strategy: Optional[str] = None,
-        where_filter: Optional[Dict[str, Any]] = None,
-        similarity_threshold: Optional[float] = None,
+        strategy: str | None = None,
+        where_filter: dict[str, Any] | None = None,
+        similarity_threshold: float | None = None,
     ) -> RetrievalResult:
         """Executes retrieval with full telemetry and metadata provenance."""
         start_time = time.perf_counter()
@@ -458,8 +459,8 @@ class MedicalRetriever:
             bm25_results = self.bm25_index.search(query, top_k=top_k * 2, where_filter=where_filter)
             candidates = len(dense_chunks) + len(bm25_results)
             rrf_k = 60.0
-            rrf_scores: Dict[str, float] = {}
-            all_chunk_map: Dict[str, RetrievedChunk] = {}
+            rrf_scores: dict[str, float] = {}
+            all_chunk_map: dict[str, RetrievedChunk] = {}
 
             for rank, chunk in enumerate(dense_chunks, start=1):
                 all_chunk_map[chunk.chunk_id] = chunk
@@ -474,7 +475,7 @@ class MedicalRetriever:
                 )
 
             max_rrf = 2.0 / (rrf_k + 1.0)
-            scored_rrf: List[Tuple[RetrievedChunk, float]] = []
+            scored_rrf: list[tuple[RetrievedChunk, float]] = []
             for cid, raw_rrf in rrf_scores.items():
                 norm_rrf = round(min(1.0, raw_rrf / max_rrf), 4)
                 if norm_rrf >= threshold:
@@ -508,7 +509,7 @@ class MedicalRetriever:
 
             # Optional minimum dense relevance gate prevents spurious lexical matches
             # on out-of-scope queries when dense similarity indicates unrelated domain.
-            scored_candidates: List[Tuple[RetrievedChunk, float]] = []
+            scored_candidates: list[tuple[RetrievedChunk, float]] = []
             for cid, chunk in all_chunk_map.items():
                 s_dense = dense_scores.get(cid, 0.0)
                 s_bm25 = bm25_scores.get(cid, 0.0)
@@ -549,7 +550,7 @@ class MedicalRetriever:
         )
         return RetrievalResult(chunks=final_chunks, diagnostics=diagnostics)
 
-    def retrieve_documents(self, query: str, top_k: int = 3) -> List[str]:
+    def retrieve_documents(self, query: str, top_k: int = 3) -> list[str]:
         """Backward-compatible retrieval returning document text snippets."""
         res = self.retrieve_with_diagnostics(query=query, top_k=top_k)
         return res.texts

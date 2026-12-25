@@ -4,7 +4,7 @@ Strictly avoids high-cardinality or sensitive labels: no patient IDs, no queries
 no prompts, no retrieved document text, and no credentials are ever recorded.
 """
 
-from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 HTTP_REQUESTS_TOTAL = Counter(
     "medical_rag_http_requests_total",

@@ -10,9 +10,9 @@ import json
 import sqlite3
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from app.utils.config import settings
 from app.utils.logger import get_logger
@@ -21,13 +21,13 @@ logger = get_logger("AppStore")
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class ApplicationStore:
     """Persistent operational metadata store scoped by tenant_id / owner_id."""
 
-    def __init__(self, db_path: Optional[Path] = None):
+    def __init__(self, db_path: Path | None = None):
         self.db_path = Path(db_path or (settings.VECTOR_DB_DIR / "app_metadata.sqlite3"))
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -141,7 +141,7 @@ class ApplicationStore:
                 ),
             )
 
-    def get_document(self, document_id: str) -> Optional[Dict[str, Any]]:
+    def get_document(self, document_id: str) -> dict[str, Any] | None:
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM documents_meta WHERE document_id = ?", (document_id,)
@@ -154,8 +154,8 @@ class ApplicationStore:
             return cur.rowcount > 0
 
     def list_documents_meta(
-        self, tenant_id: Optional[str] = None, offset: int = 0, limit: int = 20
-    ) -> List[Dict[str, Any]]:
+        self, tenant_id: str | None = None, offset: int = 0, limit: int = 20
+    ) -> list[dict[str, Any]]:
         with self._lock, self._connect() as conn:
             if tenant_id:
                 rows = conn.execute(
@@ -172,7 +172,7 @@ class ApplicationStore:
     # --- Conversations ---
     def create_conversation(
         self, tenant_id: str, owner_id: str, title: str = "New Conversation", language: str = "en"
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         cid = f"conv_{uuid.uuid4().hex[:12]}"
         now = _utc_now()
         with self._lock, self._connect() as conn:
@@ -193,7 +193,7 @@ class ApplicationStore:
             "updated_at": now,
         }
 
-    def list_conversations(self, tenant_id: str, limit: int = 25) -> List[Dict[str, Any]]:
+    def list_conversations(self, tenant_id: str, limit: int = 25) -> list[dict[str, Any]]:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM conversations WHERE tenant_id = ? ORDER BY updated_at DESC LIMIT ?",
@@ -201,7 +201,7 @@ class ApplicationStore:
             ).fetchall()
             return [dict(r) for r in rows]
 
-    def get_conversation(self, conversation_id: str) -> Optional[Dict[str, Any]]:
+    def get_conversation(self, conversation_id: str) -> dict[str, Any] | None:
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM conversations WHERE conversation_id = ?", (conversation_id,)
@@ -227,11 +227,11 @@ class ApplicationStore:
         conversation_id: str,
         role: str,
         content: str,
-        citations: Optional[List[Any]] = None,
-        verified: Optional[bool] = None,
-        abstained: Optional[bool] = None,
+        citations: list[Any] | None = None,
+        verified: bool | None = None,
+        abstained: bool | None = None,
         language: str = "en",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         mid = f"msg_{uuid.uuid4().hex[:12]}"
         now = _utc_now()
         cites = citations or []
@@ -283,10 +283,10 @@ class ApplicationStore:
         tenant_id: str,
         owner_id: str,
         rating: str,
-        conversation_id: Optional[str] = None,
-        message_id: Optional[str] = None,
-        comment: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        conversation_id: str | None = None,
+        message_id: str | None = None,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
         fid = f"fb_{uuid.uuid4().hex[:12]}"
         now = _utc_now()
         safe_comment = (comment or "")[:500]
@@ -308,8 +308,8 @@ class ApplicationStore:
         action: str,
         resource_type: str,
         status_code: int,
-        resource_id: Optional[str] = None,
-        detail: Optional[str] = None,
+        resource_id: str | None = None,
+        detail: str | None = None,
     ) -> None:
         eid = f"aud_{uuid.uuid4().hex[:12]}"
         try:
@@ -335,7 +335,7 @@ class ApplicationStore:
         except sqlite3.Error as exc:
             logger.warning(f"Failed to persist audit event ({exc.__class__.__name__}).")
 
-    def list_audit_events(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def list_audit_events(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM audit_events ORDER BY timestamp DESC LIMIT ?", (limit,)

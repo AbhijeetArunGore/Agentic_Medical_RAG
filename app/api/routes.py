@@ -12,31 +12,40 @@ Architectural Mechanics:
 - API Versioning: Exposes `/api/v1/*` routes alongside backward-compatible root endpoints.
 """
 
-from collections import deque
 import tempfile
 import threading
 import time
 import uuid
+from collections import deque
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, FastAPI, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    FastAPI,
+    File,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from app.agents.orchestrator import create_medical_graph
 from app.agents.medical_agent import MedicalAgent
+from app.agents.orchestrator import create_medical_graph
+from app.rag.ingestion import DocumentIngestionError, DocumentIngestor, IngestionSummary
 from app.rag.retriever import MedicalRetriever
-from app.rag.ingestion import DocumentIngestor, IngestionSummary, DocumentIngestionError
 from app.utils.auth import Principal, authenticate_secret, is_auth_configured
 from app.utils.config import settings
 from app.utils.i18n import SUPPORTED_LANGUAGES, detect_language, get_localized
 from app.utils.logger import get_logger, request_id_ctx
 from app.utils.metrics import (
     AGENT_EVALUATIONS_TOTAL,
-    HTTP_REQUESTS_TOTAL,
     HTTP_REQUEST_DURATION_SECONDS,
+    HTTP_REQUESTS_TOTAL,
     INGESTION_CHUNKS_TOTAL,
     RETRIEVAL_DURATION_SECONDS,
     render_prometheus_metrics,
@@ -70,7 +79,7 @@ class _SlidingWindowRateLimiter:
     def __init__(self, limit_per_minute: int):
         self.limit = limit_per_minute
         self._lock = threading.Lock()
-        self._hits: Dict[str, deque[float]] = {}
+        self._hits: dict[str, deque[float]] = {}
 
     def allow(self, client_key: str) -> tuple[bool, int]:
         if self.limit <= 0:
@@ -130,7 +139,7 @@ def _extract_api_key(request: Request) -> str:
     return ""
 
 
-def _get_principal(request: Optional[Request]) -> Principal:
+def _get_principal(request: Request | None) -> Principal:
     """Returns credential-derived Principal bound by middleware (or local-dev fallback for direct calls)."""
     if request is not None:
         p = getattr(request.state, "principal", None)
@@ -161,7 +170,7 @@ def _require_admin(principal: Principal) -> None:
 
 
 def _normalize_metric_path(path: str) -> str:
-    stripped = path[7:] if path.startswith("/api/v1") else path
+    stripped = path.removeprefix("/api/v1")
     if stripped in _TRACKED_METRICS_PATHS:
         return stripped
     if stripped.startswith("/documents/"):
@@ -180,7 +189,7 @@ async def security_and_observability_middleware(request: Request, call_next):
     start_time = time.perf_counter()
 
     path = request.url.path
-    norm_path = path[7:] if path.startswith("/api/v1") else path
+    norm_path = path.removeprefix("/api/v1")
     metric_path = _normalize_metric_path(path)
     is_upload = norm_path == "/documents/upload"
     max_body = (
@@ -288,11 +297,11 @@ async def security_and_observability_middleware(request: Request, call_next):
 
 # Lazy-loaded singletons with thread-safe initialization
 _init_lock = threading.Lock()
-_retriever: Optional[MedicalRetriever] = None
+_retriever: MedicalRetriever | None = None
 _workflow_app = None
-_medical_agent: Optional[MedicalAgent] = None
-_ingestor: Optional[DocumentIngestor] = None
-_app_store: Optional[ApplicationStore] = None
+_medical_agent: MedicalAgent | None = None
+_ingestor: DocumentIngestor | None = None
+_app_store: ApplicationStore | None = None
 
 
 def get_retriever() -> MedicalRetriever:
@@ -362,7 +371,7 @@ class QueryRequest(BaseModel):
         max_length=2000,
         json_schema_extra={"example": "Treatment options for rising creatinine in T2D patient."},
     )
-    patient_id: Optional[str] = Field(
+    patient_id: str | None = Field(
         default="PAT-2026-X88",
         min_length=1,
         max_length=64,
@@ -375,11 +384,11 @@ class QueryRequest(BaseModel):
 class QueryResponse(BaseModel):
     query: str
     patient_id: str
-    retrieved_docs: List[str]
+    retrieved_docs: list[str]
     briefing: str
-    diagnostics: Optional[Dict[str, Any]] = None
+    diagnostics: dict[str, Any] | None = None
     language: str = "en"
-    disclaimer: Optional[str] = None
+    disclaimer: str | None = None
 
 
 class EvaluationRequest(BaseModel):
@@ -390,47 +399,45 @@ class EvaluationRequest(BaseModel):
         pattern=r"^[A-Za-z0-9_\-\.]+$",
         json_schema_extra={"example": "PAT-2026-X88"},
     )
-    query: Optional[str] = Field(
+    query: str | None = Field(
         default="Treatment for rising creatinine and high HbA1c",
         max_length=2000,
         json_schema_extra={"example": "Treatment for rising creatinine and high HbA1c"},
     )
-    patient_history: Optional[str] = Field(
+    patient_history: str | None = Field(
         default=None,
         max_length=20000,
         json_schema_extra={
             "example": "Type 2 diabetes, creatinine 1.4 mg/dL, renal artery stenosis."
         },
     )
-    conversation_id: Optional[str] = Field(
-        default=None, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$"
-    )
+    conversation_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
     language: str = Field(default="en", pattern=r"^(en|hi|mr)$")
 
 
 class EvaluationResponse(BaseModel):
     patient_id: str
     verified: bool
-    clinical_trends: List[str]
-    contradictions: List[str]
-    final_report: Optional[str]
-    citations: List[str]
+    clinical_trends: list[str]
+    contradictions: list[str]
+    final_report: str | None
+    citations: list[str]
     abstained: bool = False
-    abstention_reason: Optional[str] = None
-    evidence_validation: Optional[Dict[str, Any]] = None
+    abstention_reason: str | None = None
+    evidence_validation: dict[str, Any] | None = None
     language: str = "en"
-    disclaimer: Optional[str] = None
-    emergency_notice: Optional[str] = None
-    cross_lingual_note: Optional[str] = None
-    conversation_id: Optional[str] = None
-    message_id: Optional[str] = None
+    disclaimer: str | None = None
+    emergency_notice: str | None = None
+    cross_lingual_note: str | None = None
+    conversation_id: str | None = None
+    message_id: str | None = None
 
 
 class RawIngestRequest(BaseModel):
     text: str = Field(..., min_length=10, max_length=1_000_000)
     source_name: str = Field(default="manual_entry", min_length=1, max_length=200)
-    document_id: Optional[str] = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_\-\.]+$")
-    tenant_id: Optional[str] = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
+    document_id: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_\-\.]+$")
+    tenant_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
 
 
 class ConversationCreateRequest(BaseModel):
@@ -440,9 +447,9 @@ class ConversationCreateRequest(BaseModel):
 
 class FeedbackRequest(BaseModel):
     rating: str = Field(..., pattern=r"^(up|down)$")
-    conversation_id: Optional[str] = Field(default=None, max_length=64)
-    message_id: Optional[str] = Field(default=None, max_length=64)
-    comment: Optional[str] = Field(default=None, max_length=500)
+    conversation_id: str | None = Field(default=None, max_length=64)
+    message_id: str | None = Field(default=None, max_length=64)
+    comment: str | None = Field(default=None, max_length=500)
 
 
 # ------------------------------------------------------------------------------
@@ -485,7 +492,7 @@ def ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Service not ready: vector store dependency is unavailable.",
-        )
+        ) from e
 
 
 @router.post("/query", response_model=QueryResponse, tags=["CDS RAG"])
@@ -525,7 +532,7 @@ def query_rag(request: QueryRequest):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Internal error during query execution. Check server logs with X-Request-ID.",
-        )
+        ) from e
 
 
 @router.post("/evaluate-patient", response_model=EvaluationResponse, tags=["Agentic Workflow"])
@@ -591,7 +598,7 @@ def evaluate_patient(request: EvaluationRequest, http_request: Request = None): 
         )
         cross_lingual_note = get_localized("cross_lingual_note", lang) or None
 
-        msg_id: Optional[str] = None
+        msg_id: str | None = None
         if conv_id:
             store.add_message(conv_id, "user", query_text, language=lang)
             saved_msg = store.add_message(
@@ -645,7 +652,7 @@ def evaluate_patient(request: EvaluationRequest, http_request: Request = None): 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Internal error during agentic evaluation. Check server logs with X-Request-ID.",
-        )
+        ) from e
 
 
 @router.post("/documents/ingest", response_model=IngestionSummary, tags=["Knowledge Base"])
@@ -692,17 +699,17 @@ def ingest_raw_text(request: RawIngestRequest, http_request: Request = None):  #
             )
         return summary
     except DocumentIngestionError as de:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(de))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(de)) from de
     except Exception as e:
         logger.error(f"Error during raw text ingestion: {e.__class__.__name__}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to ingest document. Check server logs with X-Request-ID.",
-        )
+        ) from e
 
 
 @router.post("/documents/upload", response_model=IngestionSummary, tags=["Knowledge Base"])
-async def upload_document(http_request: Request, file: UploadFile = File(...)):
+async def upload_document(http_request: Request, file: Annotated[UploadFile, File()]):
     """Uploads and indexes a PDF (with OCR fallback), TXT, MD, or JSON document."""
     principal = _get_principal(http_request)
     _require_write(principal)
@@ -725,7 +732,7 @@ async def upload_document(http_request: Request, file: UploadFile = File(...)):
             detail=f"Uploaded file exceeds maximum allowed limit ({settings.MAX_UPLOAD_SIZE_MB} MB).",
         )
 
-    tmp_path: Optional[Path] = None
+    tmp_path: Path | None = None
     try:
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_path = Path(tmpdir) / filename
@@ -761,20 +768,20 @@ async def upload_document(http_request: Request, file: UploadFile = File(...)):
             )
             return summary
     except DocumentIngestionError as de:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(de))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(de)) from de
     except Exception as e:
         logger.error(f"Error during file upload ingestion: {e.__class__.__name__}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to process uploaded document. Check server logs with X-Request-ID.",
-        )
+        ) from e
 
 
 @router.get("/documents", tags=["Knowledge Base"])
 def list_documents(
     offset: int = 0,
     limit: int = 20,
-    tenant_id: Optional[str] = None,
+    tenant_id: str | None = None,
     http_request: Request = None,  # type: ignore[assignment]
 ):
     """Returns knowledge base collection statistics and scoped paginated chunk metadata."""
@@ -796,7 +803,7 @@ def list_documents(
     try:
         retriever = get_retriever()
         total_chunks = retriever.vector_store.count()
-        items: List[Dict[str, Any]] = []
+        items: list[dict[str, Any]] = []
         if total_chunks > 0:
             where = {"tenant_id": effective_tenant} if effective_tenant else None
             fetched = retriever.vector_store.collection.get(
@@ -807,7 +814,7 @@ def list_documents(
             )
             ids = fetched.get("ids") or []
             metas = fetched.get("metadatas") or []
-            for cid, meta in zip(ids, metas):
+            for cid, meta in zip(ids, metas, strict=False):
                 m = meta or {}
                 items.append(
                     {
@@ -835,7 +842,7 @@ def list_documents(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve document statistics.",
-        )
+        ) from e
 
 
 @router.delete("/documents/{document_id}", tags=["Knowledge Base"])

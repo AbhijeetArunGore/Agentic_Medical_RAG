@@ -52,7 +52,7 @@ def main():
                             f"Uvicorn server ready on {server_url} after {(attempt + 1) * 0.5:.1f}s."
                         )
                         break
-            except Exception:
+            except (OSError, TimeoutError, urllib.error.URLError):
                 continue
 
         if not is_ready:
@@ -76,7 +76,7 @@ def main():
             "5",
         ]
         print("\nExecuting HTTP load benchmark...")
-        ret = subprocess.run(bench_cmd, cwd=str(ROOT_DIR))
+        ret = subprocess.run(bench_cmd, cwd=str(ROOT_DIR), check=False)
         if ret.returncode != 0:
             print(f"ERROR: Benchmark exited with code {ret.returncode}")
             sys.exit(ret.returncode)

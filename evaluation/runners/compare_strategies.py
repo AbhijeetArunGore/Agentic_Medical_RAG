@@ -16,9 +16,9 @@ from __future__ import annotations
 import json
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 if str(ROOT_DIR) not in sys.path:
@@ -46,8 +46,8 @@ CONFIGS = [
 ]
 
 
-def _load_jsonl(path: Path) -> List[Dict[str, Any]]:
-    with open(path, "r", encoding="utf-8") as f:
+def _load_jsonl(path: Path) -> list[dict[str, Any]]:
+    with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
 
 
@@ -57,8 +57,8 @@ def main() -> None:
     if vm.count() == 0:
         vm.seed_initial_knowledge_base()
 
-    all_results: Dict[str, Any] = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+    all_results: dict[str, Any] = {
+        "timestamp": datetime.now(UTC).isoformat(),
         "embedding_model": vm.embedding_function.model_identifier,
         "datasets": {},
     }

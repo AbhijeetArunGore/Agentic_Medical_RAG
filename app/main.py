@@ -12,12 +12,13 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 import argparse
-import uvicorn
 import uuid
 
+import uvicorn
+
 from app.agents.orchestrator import create_medical_graph
-from app.rag.vector_store import VectorStoreManager
 from app.rag.ingestion import DocumentIngestor
+from app.rag.vector_store import VectorStoreManager
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
@@ -32,7 +33,7 @@ def setup_knowledge_base(force_reseed: bool = False):
     logger.info(f"Knowledge base seeded with {count} guidelines.")
 
 
-def run_cli_pipeline(patient_id: str = "PAT-2026-X88", query: str = None):
+def run_cli_pipeline(patient_id: str = "PAT-2026-X88", query: str | None = None):
     """Executes stateful multi-agent LangGraph workflow via CLI.
 
     Args:

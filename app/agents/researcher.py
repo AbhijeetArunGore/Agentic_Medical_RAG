@@ -7,9 +7,10 @@ Architectural Mechanics:
 - Synthesis: Generates structured draft clinical briefing incorporating retrieved citations.
 """
 
-from typing import Dict, Any, Optional
-from app.rag.retriever import MedicalRetriever, RetrievalResult
+from typing import Any
+
 from app.rag.generator import MedicalGenerator
+from app.rag.retriever import MedicalRetriever, RetrievalResult
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
@@ -21,13 +22,13 @@ class ResearcherAgent:
 
     def __init__(
         self,
-        retriever: Optional[MedicalRetriever] = None,
-        generator: Optional[MedicalGenerator] = None,
+        retriever: MedicalRetriever | None = None,
+        generator: MedicalGenerator | None = None,
     ):
         self.retriever = retriever or MedicalRetriever()
         self.generator = generator or MedicalGenerator()
 
-    def process(self, state: Dict[str, Any]) -> Dict[str, Any]:
+    def process(self, state: dict[str, Any]) -> dict[str, Any]:
         """Queries vector database and generates evidence-grounded draft briefing.
 
         Returns updated state with retrieved_docs, retrieved_chunks, and draft_briefing.

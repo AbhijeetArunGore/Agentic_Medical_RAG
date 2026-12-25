@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-import app.api.routes as routes
 from app.agents.skeptic import SkepticAgent
+from app.api import routes
 from app.rag.generator import MedicalGenerator
 from app.rag.ingestion import DocumentIngestionError, DocumentIngestor
 from app.utils.config import Settings, settings

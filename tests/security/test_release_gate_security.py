@@ -6,8 +6,8 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-import app.api.routes as routes
 from app.agents.skeptic import SkepticAgent
+from app.api import routes
 from app.rag.chunking import TextChunk
 from app.rag.embeddings import MedicalEmbeddingFunction
 from app.rag.retriever import BM25SearchIndex, MedicalRetriever, _safe_query_digest
