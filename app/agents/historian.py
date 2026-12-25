@@ -98,7 +98,7 @@ class HistorianAgent:
         reasoning = (
             f"Extracted {len(trends)} clinical trends from patient history. "
             f"Renal Stenosis Flag: {'DETECTED' if has_stenosis else 'ABSENT'}. "
-            f"Formulated targeted clinical query: '{focus_query}'."
+            f"Formulated targeted clinical query (len={len(focus_query)})."
         )
 
         logger.info(f"Historian Reasoning: {reasoning}")

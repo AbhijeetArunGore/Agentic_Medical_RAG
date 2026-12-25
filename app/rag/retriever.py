@@ -9,6 +9,7 @@ Architectural Mechanics:
 """
 
 from collections import Counter
+import hashlib
 import math
 import re
 import threading
@@ -23,6 +24,129 @@ from app.utils.logger import get_logger
 logger = get_logger("Retriever")
 
 _TOKEN_RE = re.compile(r"\b[a-z0-9_\-\./%]{2,}\b")
+
+# Domain-general English stopwords excluded from BM25 matching by default to prevent
+# spurious lexical floors on out-of-scope questions ("what is the recommended...").
+_DEFAULT_STOPWORDS = frozenset(
+    {
+        "am",
+        "an",
+        "as",
+        "at",
+        "be",
+        "by",
+        "do",
+        "go",
+        "he",
+        "if",
+        "in",
+        "is",
+        "it",
+        "me",
+        "my",
+        "no",
+        "of",
+        "on",
+        "or",
+        "so",
+        "to",
+        "up",
+        "us",
+        "we",
+        "the",
+        "and",
+        "for",
+        "are",
+        "but",
+        "not",
+        "you",
+        "all",
+        "can",
+        "had",
+        "her",
+        "was",
+        "one",
+        "our",
+        "out",
+        "has",
+        "his",
+        "how",
+        "its",
+        "may",
+        "new",
+        "now",
+        "old",
+        "see",
+        "two",
+        "way",
+        "who",
+        "did",
+        "get",
+        "let",
+        "put",
+        "say",
+        "she",
+        "too",
+        "use",
+        "what",
+        "when",
+        "where",
+        "which",
+        "why",
+        "with",
+        "from",
+        "this",
+        "that",
+        "these",
+        "those",
+        "been",
+        "being",
+        "both",
+        "each",
+        "have",
+        "more",
+        "most",
+        "other",
+        "some",
+        "such",
+        "than",
+        "then",
+        "them",
+        "they",
+        "will",
+        "would",
+        "could",
+        "should",
+        "about",
+        "after",
+        "again",
+        "against",
+        "between",
+        "during",
+        "into",
+        "over",
+        "under",
+        "very",
+        "does",
+        "done",
+        "tell",
+        "give",
+        "show",
+        "recommended",
+        "recommendation",
+        "protocol",
+        "guidelines",
+        "guideline",
+        "patient",
+        "patients",
+    }
+)
+
+
+def _safe_query_digest(query: str) -> str:
+    """Returns a short non-reversible hash + length for privacy-safe retrieval logs."""
+    digest = hashlib.sha256(query.encode("utf-8", errors="ignore")).hexdigest()[:10]
+    return f"sha256:{digest} len={len(query)}"
 
 
 def _matches_where_filter(chunk: RetrievedChunk, where_filter: Optional[Dict[str, Any]]) -> bool:
@@ -85,9 +209,10 @@ class BM25SearchIndex:
     mutates cached RetrievedChunk instances.
     """
 
-    def __init__(self, k1: float = 1.5, b: float = 0.75):
+    def __init__(self, k1: float = 1.5, b: float = 0.75, remove_stopwords: bool = False):
         self.k1 = k1
         self.b = b
+        self.remove_stopwords = remove_stopwords
         self.corpus_docs: List[RetrievedChunk] = []
         self.doc_lengths: List[int] = []
         self._doc_len_norm: List[float] = []
@@ -98,7 +223,10 @@ class BM25SearchIndex:
 
     def _tokenize(self, text: str) -> List[str]:
         """Normalize and tokenize text into lowercase word tokens."""
-        return _TOKEN_RE.findall(text.lower())
+        tokens = _TOKEN_RE.findall(text.lower())
+        if self.remove_stopwords:
+            return [t for t in tokens if t not in _DEFAULT_STOPWORDS]
+        return tokens
 
     def index_documents(self, documents: List[RetrievedChunk]) -> None:
         """Build precomputed IDF table and inverted posting lists."""
@@ -208,6 +336,8 @@ class MedicalRetriever:
         vector_store: Optional[VectorStoreManager] = None,
         retrieval_mode: Optional[str] = None,
         similarity_threshold: Optional[float] = None,
+        min_dense_score: Optional[float] = None,
+        remove_stopwords: bool = True,
     ):
         self.vector_store = vector_store or VectorStoreManager()
         self.retrieval_mode = retrieval_mode or settings.RETRIEVAL_MODE
@@ -216,7 +346,15 @@ class MedicalRetriever:
             if similarity_threshold is not None
             else settings.SIMILARITY_THRESHOLD
         )
-        self.bm25_index = BM25SearchIndex()
+        # Apply calibrated dense relevance gate in neural mode by default;
+        # skip automatic gate in deterministic CRC32 mock mode where dense scores are sparse.
+        if min_dense_score is not None:
+            self.min_dense_score = min_dense_score
+        elif not self.vector_store.embedding_function.is_mock:
+            self.min_dense_score = settings.MIN_DENSE_SCORE
+        else:
+            self.min_dense_score = 0.0
+        self.bm25_index = BM25SearchIndex(remove_stopwords=remove_stopwords)
         self._bm25_initialized = False
         self._synced_generation: int = -1
         self._synced_count: int = -1
@@ -286,7 +424,9 @@ class MedicalRetriever:
             similarity_threshold if similarity_threshold is not None else self.similarity_threshold
         )
 
-        logger.info(f"Retrieving for query: '{query}' [Strategy: {mode}, TopK: {top_k}]")
+        logger.info(
+            f"Retrieving for query ({_safe_query_digest(query)}) [Strategy: {mode}, TopK: {top_k}]"
+        )
 
         if mode == "bm25":
             self._sync_bm25_index()
@@ -306,6 +446,44 @@ class MedicalRetriever:
             candidates = len(dense_chunks)
             final_chunks = dense_chunks
 
+        elif mode == "rrf":
+            # Reciprocal Rank Fusion (Cormack et al., k=60) for experimental comparison
+            self._sync_bm25_index()
+            dense_chunks = self.vector_store.query(
+                query_text=query,
+                top_k=top_k * 2,
+                where_filter=where_filter,
+                similarity_threshold=max(0.0, self.min_dense_score),
+            )
+            bm25_results = self.bm25_index.search(query, top_k=top_k * 2, where_filter=where_filter)
+            candidates = len(dense_chunks) + len(bm25_results)
+            rrf_k = 60.0
+            rrf_scores: Dict[str, float] = {}
+            all_chunk_map: Dict[str, RetrievedChunk] = {}
+
+            for rank, chunk in enumerate(dense_chunks, start=1):
+                all_chunk_map[chunk.chunk_id] = chunk
+                rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + 1.0 / (
+                    rrf_k + rank
+                )
+            for rank, (chunk, _) in enumerate(bm25_results, start=1):
+                if chunk.chunk_id not in all_chunk_map:
+                    all_chunk_map[chunk.chunk_id] = chunk
+                rrf_scores[chunk.chunk_id] = rrf_scores.get(chunk.chunk_id, 0.0) + 1.0 / (
+                    rrf_k + rank
+                )
+
+            max_rrf = 2.0 / (rrf_k + 1.0)
+            scored_rrf: List[Tuple[RetrievedChunk, float]] = []
+            for cid, raw_rrf in rrf_scores.items():
+                norm_rrf = round(min(1.0, raw_rrf / max_rrf), 4)
+                if norm_rrf >= threshold:
+                    scored_rrf.append(
+                        (all_chunk_map[cid].model_copy(update={"score": norm_rrf}), norm_rrf)
+                    )
+            scored_rrf.sort(key=lambda x: (-x[1], x[0].chunk_id))
+            final_chunks = [c for c, _ in scored_rrf[:top_k]]
+
         else:
             # HYBRID RETRIEVAL: Calibrated linear combination of Dense Cosine + Normalized BM25
             self._sync_bm25_index()
@@ -321,18 +499,22 @@ class MedicalRetriever:
             bm25_scores = {chunk.chunk_id: score for chunk, score in bm25_results}
             dense_scores = {chunk.chunk_id: chunk.score for chunk in dense_chunks}
 
-            all_chunk_map: Dict[str, RetrievedChunk] = {}
+            all_chunk_map = {}
             for chunk in dense_chunks:
                 all_chunk_map[chunk.chunk_id] = chunk
             for chunk, _ in bm25_results:
                 if chunk.chunk_id not in all_chunk_map:
                     all_chunk_map[chunk.chunk_id] = chunk
 
-            # Calculate absolute calibrated hybrid score without mutating source objects
+            # Optional minimum dense relevance gate prevents spurious lexical matches
+            # on out-of-scope queries when dense similarity indicates unrelated domain.
             scored_candidates: List[Tuple[RetrievedChunk, float]] = []
             for cid, chunk in all_chunk_map.items():
                 s_dense = dense_scores.get(cid, 0.0)
                 s_bm25 = bm25_scores.get(cid, 0.0)
+
+                if self.min_dense_score > 0.0 and s_dense < self.min_dense_score:
+                    continue
 
                 hybrid_score = round(
                     (settings.DENSE_WEIGHT * s_dense) + (settings.BM25_WEIGHT * s_bm25),

@@ -41,6 +41,7 @@ class AgentState(TypedDict):
     final_report: str
     citations: List[str]
     validated_citations: List[Dict[str, Any]]
+    evidence_validation: Optional[Dict[str, Any]]
     iteration_count: int
     max_iterations: int
 

@@ -9,6 +9,7 @@ Architectural Mechanics:
 """
 
 from typing import Dict, Any, List
+from app.rag.evidence_validator import validate_briefing_evidence
 from app.utils.logger import get_logger
 
 logger = get_logger("Scribe")
@@ -37,7 +38,8 @@ class ScribeAgent:
         abstention_reason = state.get("abstention_reason")
         contradictions = state.get("contradictions", [])
 
-        # Step 1: Validate citations against retrieved chunk provenance
+        # Step 1: Validate citations against retrieved chunk provenance and run evidence validator
+        evidence_validation = validate_briefing_evidence(draft_briefing, retrieved_chunks)
         validated_citations: List[Dict[str, Any]] = []
         citation_strings: List[str] = []
 
@@ -109,6 +111,7 @@ STATUS: SAFETY HALT / ABSTENTION TRIGGERED
                 "final_report": final_report,
                 "citations": citation_strings,
                 "validated_citations": validated_citations,
+                "evidence_validation": evidence_validation,
                 "reasoning": f"Compiled structured safety abstention report: {reason}",
                 "iteration_count": state.get("iteration_count", 0) + 1,
             }
@@ -151,6 +154,7 @@ STATUS: VERIFIED & GROUNDED IN EVIDENCE
             "final_report": final_report,
             "citations": citation_strings,
             "validated_citations": validated_citations,
+            "evidence_validation": evidence_validation,
             "reasoning": "Synthesized final verified briefing with grounded evidence citations.",
             "iteration_count": state.get("iteration_count", 0) + 1,
         }

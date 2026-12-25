@@ -118,21 +118,31 @@ class SkepticAgent:
             contradictions.append(abstention_reason)
             logger.warning(f"Abstention triggered: {abstention_reason}")
 
-        # Check 3: Clinical Contraindication - ACE Inhibitors & Renal Artery Stenosis
+        # Check 3: Clinical Contraindication - ACE Inhibitors / ARBs / RAAS Inhibition
         is_negated_stenosis = bool(
             re.search(
                 r"\b(no|denies|negative for|without|rule out)\s+([a-z\s]+)?stenosis\b",
                 patient_history,
             )
         )
-        has_stenosis = (
+        has_stenosis_history = (
             "renal artery stenosis" in patient_history or "stenosis" in patient_history
         ) and not is_negated_stenosis
+        query_asks_raas_vascular_contra = bool(
+            re.search(r"renal\s+(artery\s+stenosis|vascular\s+disease)", query)
+            and re.search(
+                r"\b(raas|renin-angiotensin|ace\s+inhibitor|arb|lisinopril|losartan)\b",
+                query,
+            )
+            and re.search(r"\b(contraindicat|safe|can\b|should\b)", query)
+        )
         proposes_ace = any(
             re.search(rf"\b{re.escape(term)}\b", briefing) for term in _ACE_ARB_TERMS
         )
 
-        if has_stenosis and proposes_ace:
+        if (has_stenosis_history and proposes_ace) or (
+            query_asks_raas_vascular_contra and proposes_ace
+        ):
             verified = False
             contraindication_msg = (
                 "CRITICAL CONTRAINDICATION: ACE inhibitors and ARBs are absolutely contraindicated "
