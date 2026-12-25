@@ -43,6 +43,7 @@ class AgentState(TypedDict):
     citations: list[str]
     validated_citations: list[dict[str, Any]]
     evidence_validation: dict[str, Any] | None
+    llm_metrics: dict[str, Any] | None
     iteration_count: int
     max_iterations: int
 

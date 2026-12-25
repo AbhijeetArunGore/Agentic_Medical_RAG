@@ -62,13 +62,16 @@ class ResearcherAgent:
         ]
 
         # Generate draft briefing using RAG generator with true chunk provenance
+        llm_metrics: dict[str, Any] | None = None
         if retrieved_docs:
             draft_briefing = self.generator.generate_briefing(
                 patient_id=patient_id,
                 trends=trends,
                 documents=retrieved_docs,
                 retrieved_chunks=chunk_provenance,
+                query=query,
             )
+            llm_metrics = getattr(self.generator, "last_call_metrics", None)
             reasoning = (
                 f"Retrieved {len(chunks)} evidence chunks using '{retrieval_res.diagnostics.strategy}' strategy. "
                 f"Top similarity score: {retrieval_res.diagnostics.top_scores[0] if retrieval_res.diagnostics.top_scores else 0.0}. "
@@ -84,6 +87,7 @@ class ResearcherAgent:
             "retrieved_docs": retrieved_docs,
             "retrieved_chunks": chunk_provenance,
             "draft_briefing": draft_briefing,
+            "llm_metrics": llm_metrics,
             "reasoning": reasoning,
             "iteration_count": state.get("iteration_count", 0) + 1,
         }

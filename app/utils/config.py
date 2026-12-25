@@ -38,13 +38,16 @@ class Settings(BaseSettings):
     # Runtime & Mode
     ENVIRONMENT: str = "development"
     MOCK_LLM: bool = True
+    LLM_PROVIDER: Literal["mock", "openai", "ollama"] = "mock"
     MOCK_EMBEDDINGS: bool = False
     LOG_LEVEL: str = "INFO"
     LOG_FORMAT: Literal["text", "json"] = "text"
 
-    # API Keys & Cloud Models
+    # API Keys, Cloud Models & Local Ollama
     OPENAI_API_KEY: str = ""
     HUGGINGFACE_API_KEY: str = ""
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
+    OLLAMA_MODEL: str = "qwen2.5:3b-instruct"
     API_KEY: SecretStr = SecretStr("")
     API_KEYS: SecretStr = SecretStr("")  # Optional comma-separated keys for zero-downtime rotation
     API_KEY_SCOPES: SecretStr = SecretStr(
@@ -98,7 +101,21 @@ class Settings(BaseSettings):
         weight_sum = self.BM25_WEIGHT + self.DENSE_WEIGHT
         if weight_sum <= 0.0:
             raise ValueError("BM25_WEIGHT + DENSE_WEIGHT must be greater than 0.0")
+        ollama_url = self.OLLAMA_BASE_URL.strip()
+        if ollama_url and not ollama_url.startswith(("http://", "https://")):
+            raise ValueError("OLLAMA_BASE_URL must start with 'http://' or 'https://'")
         return self
+
+    @property
+    def active_llm_provider(self) -> Literal["mock", "openai", "ollama"]:
+        """Resolves the effective LLM provider preserving MOCK_LLM backward compatibility."""
+        if self.MOCK_LLM:
+            return "mock"
+        if self.LLM_PROVIDER == "ollama":
+            return "ollama"
+        if self.LLM_PROVIDER == "openai":
+            return "openai" if self.is_cloud_ready() else "mock"
+        return "openai" if self.is_cloud_ready() else "mock"
 
     @property
     def cors_origins_list(self) -> list[str]:
