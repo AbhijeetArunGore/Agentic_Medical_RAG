@@ -16,17 +16,27 @@ All responses include:
 
 ## Endpoints
 
-| Method | Path | Auth | Description |
+| Method | Path | Role | Description |
 |---|---|---|---|
-| `GET` | `/` | Exempt | Service metadata, version, and research disclaimer |
+| `GET` | `/` (and `/api/v1/`) | Exempt | Service metadata, version (`1.2.0`), supported languages (`en`/`hi`/`mr`) |
 | `GET` | `/health` | Exempt | Liveness probe (`200 OK`) |
 | `GET` | `/ready` | Exempt | Readiness probe verifying ChromaDB accessibility (`200` / `503`) |
-| `POST` | `/query` | Protected | Single-turn hybrid RAG retrieval + draft briefing |
-| `POST` | `/evaluate-patient` | Protected | Full 4-agent LangGraph CDS workflow with safety gates |
-| `POST` | `/documents/ingest` | Protected | Ingest raw clinical text, chunk, index, and invalidate BM25 cache |
-| `GET` | `/documents` | Protected | Vector collection chunk count and active retrieval strategy |
-| `GET` | `/diagnostics` | Protected | Non-sensitive runtime configuration summary |
-| `GET` | `/metrics` | Protected | Prometheus exposition format metrics (if `ENABLE_METRICS=true`) |
+| `POST` | `/query` | Any auth | Single-turn hybrid RAG retrieval + localized disclaimer |
+| `POST` | `/evaluate-patient` | Any auth | Full 4-agent LangGraph CDS workflow, optional `conversation_id` follow-up, `language` (`en`/`hi`/`mr`), emergency notice |
+| `POST` | `/documents/ingest` | `user`/`admin` | Ingest raw clinical text scoped to caller's `tenant_id` |
+| `POST` | `/documents/upload` | `user`/`admin` | Multipart upload for PDF (with OCR fallback), TXT, MD, JSON |
+| `GET` | `/documents` | Any auth | Paginated listing (`offset`, `limit`), scoped by caller's `tenant_id` |
+| `DELETE` | `/documents/{document_id}` | Owner/`admin` | Safe deletion of chunks + metadata + BM25 invalidation |
+| `POST` | `/conversations` | `user`/`admin` | Create persistent SQLite conversation |
+| `GET` | `/conversations` | Any auth | List caller tenant's conversations |
+| `GET` | `/conversations/{id}` | Owner/`admin` | Read conversation + message history |
+| `DELETE` | `/conversations/{id}` | Owner/`admin` | Delete conversation + cascaded messages |
+| `POST` | `/feedback` | Any auth | Record thumbs `up`/`down` feedback |
+| `GET` | `/audit` | `admin` | List privacy-safe operational audit events |
+| `GET` | `/diagnostics` | Any auth | Non-sensitive runtime configuration summary |
+| `GET` | `/metrics` | Any auth | Prometheus exposition format metrics (if `ENABLE_METRICS=true`) |
+
+All routes above are also available under `/api/v1/*`.
 
 ---
 

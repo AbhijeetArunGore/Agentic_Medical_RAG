@@ -5,7 +5,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-98%20Passing-success)
+![Tests](https://img.shields.io/badge/Tests-104%20Passing-success)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 > **Clinical Disclaimer:** This repository is an **educational and applied AI engineering research prototype** using synthetic data only. It is **not** an FDA/CE-cleared medical device, is **not** HIPAA-certified, and must **not** be used for real patient diagnosis or prescribing.
@@ -29,8 +29,11 @@ Naive LLM-based medical Q&A fails in predictable ways: fabricated citations, mis
 
 | Dimension | Verified Evidence (`feature/production-hardening`) |
 |---|---|
-| **Automated Tests** | **98 / 98 passing** (`pytest tests/ -v --cov=app`, **83% total `app/` coverage**; `app/main.py` **97%**, `app/dashboard.py` **58%**, core modules **83%–100%**) |
-| **Static Analysis & SAST** | `black --check`, `ruff check`, `flake8`, and `bandit -r app -ll` all exit `0` |
+| **Automated Tests** | **104 / 104 passing** (`pytest tests/ --cov=app`, **85% total `app/` coverage**; `main.py` **97%**, `auth.py` **98%**, `i18n.py` **95%**, `store.py` **85%**, `dashboard.py` **61%**) |
+| **Static Analysis & SAST** | `black --check` (64 files), `ruff check`, `flake8`, and `bandit -r app -ll` all exit `0` |
+| **Auth / RBAC / Persistence** | Scoped API keys (`API_KEY_SCOPES`: `admin`/`user`/`reader`), credential-derived tenant ownership, SQLite WAL store (conversations, feedback, audit), `/api/v1/*` routes |
+| **Document Intelligence** | PDF (with scanned-PDF OCR fallback via `pytesseract`, encrypted/corrupt checks), TXT, MD, JSON upload + safe owner-checked delete |
+| **Product UI** | 4-tab Streamlit workspace (`Workspace`, `Documents`, `Evaluation & Safety`, `Architecture & Privacy`) with EN/HI/MR disclaimers & citations |
 | **Secret Scanning** | `gitleaks detect`: **0 leaks found** |
 | **BM25 Optimization** | **76.0x faster p50** at 1,000 docs (`111.84 ms` → `1.47 ms`, 100% score parity PASS, -52% index RAM after removing redundant map) |
 | **Live HTTP Benchmark** | 1,325 requests over TCP loopback, **0.0% errors** (`GET /health` 495.4 RPS, `POST /query` 48.9 RPS, `POST /evaluate-patient` 34.0 RPS) — `MOCK_LLM=true` |
@@ -192,6 +195,9 @@ Details and limitations: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Documentation Index
 
+- [docs/COMPETITOR_ANALYSIS.md](docs/COMPETITOR_ANALYSIS.md) — Publicly verified competitor feature matrix
+- [docs/FINAL_SCORECARD.md](docs/FINAL_SCORECARD.md) — Strict 26-dimension production-readiness scorecard
+- [docs/RELEASE_GATE_REPORT.md](docs/RELEASE_GATE_REPORT.md) — Detailed failure-by-failure audit
 - [docs/architecture.md](docs/architecture.md) — HLD, LLD, Mermaid diagrams, persistence design
 - [docs/API.md](docs/API.md) — Endpoint contracts, auth, curl examples, error codes
 - [docs/SECURITY.md](docs/SECURITY.md) — Threat controls and honest limitations
