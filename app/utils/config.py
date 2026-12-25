@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""
     HUGGINGFACE_API_KEY: str = ""
     API_KEY: SecretStr = SecretStr("")
+    API_KEYS: SecretStr = SecretStr("")  # Optional comma-separated keys for zero-downtime rotation
+    DEFAULT_TENANT_ID: str = "default"
     MODEL_NAME: str = "gpt-4o-mini"
     EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
     LLM_REQUEST_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0.0, le=300.0)
@@ -63,6 +65,8 @@ class Settings(BaseSettings):
     RETRIEVAL_MODE: Literal["dense", "hybrid", "bm25"] = "hybrid"
     RETRIEVAL_TOP_K: int = Field(default=4, ge=1, le=50)
     SIMILARITY_THRESHOLD: float = Field(default=0.22, ge=0.0, le=1.0)
+    # Applied automatically in neural mode to block spurious lexical matches on OOS queries.
+    MIN_DENSE_SCORE: float = Field(default=0.42, ge=0.0, le=1.0)
     BM25_WEIGHT: float = Field(default=0.4, ge=0.0, le=1.0)
     DENSE_WEIGHT: float = Field(default=0.6, ge=0.0, le=1.0)
 
@@ -72,7 +76,8 @@ class Settings(BaseSettings):
     ABSTENTION_THRESHOLD: float = Field(default=0.22, ge=0.0, le=1.0)
 
     # API Host, Security & Server
-    API_HOST: str = "0.0.0.0"
+    # Secure default binds to loopback locally; containers override API_HOST=0.0.0.0 explicitly.
+    API_HOST: str = "127.0.0.1"
     API_PORT: int = Field(default=8000, ge=1, le=65535)
     API_REQUEST_TIMEOUT_SECONDS: int = Field(default=30, ge=1, le=300)
     MAX_REQUEST_BODY_BYTES: int = Field(default=2 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
@@ -102,9 +107,23 @@ class Settings(BaseSettings):
         return self.API_KEY.get_secret_value().strip()
 
     @property
+    def api_keys_list(self) -> List[str]:
+        """Returns all active non-placeholder API keys (supports zero-downtime rotation)."""
+        keys: List[str] = []
+        primary = self.api_key_value
+        if primary and not primary.startswith("your_"):
+            keys.append(primary)
+        extra_raw = self.API_KEYS.get_secret_value().strip()
+        if extra_raw:
+            for item in extra_raw.split(","):
+                k = item.strip()
+                if k and not k.startswith("your_") and k not in keys:
+                    keys.append(k)
+        return keys
+
+    @property
     def auth_enabled(self) -> bool:
-        val = self.api_key_value
-        return bool(val and not val.startswith("your_"))
+        return len(self.api_keys_list) > 0
 
     def ensure_directories(self) -> None:
         """Create necessary directories if they do not exist."""

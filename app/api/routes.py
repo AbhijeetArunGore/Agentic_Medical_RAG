@@ -155,10 +155,17 @@ async def security_and_observability_middleware(request: Request, call_next):
                 response.headers["X-Request-ID"] = request_id
                 return response
 
-        # 2. Optional API key authentication (enforced whenever API_KEY is configured)
+        # 2. Optional API key authentication with zero-downtime key rotation (API_KEY / API_KEYS)
         if settings.auth_enabled and path not in _AUTH_EXEMPT_PATHS:
             provided = _extract_api_key(request)
-            if not provided or not hmac.compare_digest(provided, settings.api_key_value):
+            active_keys = settings.api_keys_list
+            # Compare against every active key to avoid timing leaks on match position
+            matched = False
+            if provided:
+                for key in active_keys:
+                    if hmac.compare_digest(provided, key):
+                        matched = True
+            if not matched:
                 response = JSONResponse(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     content={
@@ -331,12 +338,14 @@ class EvaluationResponse(BaseModel):
     citations: List[str]
     abstained: bool = False
     abstention_reason: Optional[str] = None
+    evidence_validation: Optional[Dict[str, Any]] = None
 
 
 class RawIngestRequest(BaseModel):
     text: str = Field(..., min_length=10, max_length=1_000_000)
     source_name: str = Field(default="manual_entry", min_length=1, max_length=200)
     document_id: Optional[str] = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_\-\.]+$")
+    tenant_id: Optional[str] = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
 
 
 # ------------------------------------------------------------------------------
@@ -462,6 +471,7 @@ def evaluate_patient(request: EvaluationRequest):
             citations=final_state.get("citations", []),
             abstained=abstained,
             abstention_reason=final_state.get("abstention_reason", None),
+            evidence_validation=final_state.get("evidence_validation", None),
         )
     except HTTPException:
         raise
@@ -480,10 +490,12 @@ def ingest_raw_text(request: RawIngestRequest):
     """Ingests raw clinical guideline or patient text into the vector knowledge base."""
     try:
         ingestor = get_ingestor()
+        extra_meta = {"tenant_id": request.tenant_id or settings.DEFAULT_TENANT_ID}
         summary, chunks = ingestor.process_raw_text(
             text=request.text,
             source_name=request.source_name,
             document_id=request.document_id,
+            extra_metadata=extra_meta,
         )
         if chunks:
             retriever = get_retriever()
@@ -504,15 +516,51 @@ def ingest_raw_text(request: RawIngestRequest):
 
 
 @app.get("/documents", tags=["Knowledge Base"])
-def list_documents():
-    """Returns knowledge base collection statistics."""
+def list_documents(
+    offset: int = 0,
+    limit: int = 20,
+    tenant_id: Optional[str] = None,
+):
+    """Returns knowledge base collection statistics and optional paginated chunk metadata."""
+    if offset < 0 or limit < 1 or limit > 100:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Invalid pagination parameters: offset must be >= 0 and limit in [1, 100].",
+        )
     try:
         retriever = get_retriever()
         total_chunks = retriever.vector_store.count()
+        items: List[Dict[str, Any]] = []
+        if total_chunks > 0:
+            where = {"tenant_id": tenant_id} if tenant_id else None
+            fetched = retriever.vector_store.collection.get(
+                where=where,
+                include=["metadatas"],
+                limit=limit,
+                offset=offset,
+            )
+            ids = fetched.get("ids") or []
+            metas = fetched.get("metadatas") or []
+            for cid, meta in zip(ids, metas):
+                m = meta or {}
+                items.append(
+                    {
+                        "chunk_id": cid,
+                        "document_id": m.get("document_id"),
+                        "source": m.get("source"),
+                        "section": m.get("section"),
+                        "page_number": m.get("page_number"),
+                        "tenant_id": m.get("tenant_id", settings.DEFAULT_TENANT_ID),
+                    }
+                )
         return {
             "collection_name": retriever.vector_store.collection_name,
             "total_chunks": total_chunks,
             "retrieval_strategy": retriever.retrieval_mode,
+            "offset": offset,
+            "limit": limit,
+            "returned": len(items),
+            "documents": items,
         }
     except Exception as e:
         logger.error(f"Error listing documents: {e.__class__.__name__}: {e}")
