@@ -1,9 +1,11 @@
 """Unit tests for MedicalRetriever and VectorStoreManager."""
 
-import pytest
 import shutil
-from app.rag.vector_store import VectorStoreManager
+
+import pytest
+
 from app.rag.retriever import MedicalRetriever
+from app.rag.vector_store import VectorStoreManager
 
 
 @pytest.fixture

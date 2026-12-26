@@ -10,10 +10,10 @@ Architectural Mechanics:
 """
 
 import re
-from typing import List, Dict, Any, Set, Optional
+from typing import Any
 
 
-def compute_fact_coverage(generated_answer: str, expected_key_facts: List[str]) -> float:
+def compute_fact_coverage(generated_answer: str, expected_key_facts: list[str]) -> float:
     """Measures fraction of expected clinical key facts detected in generated answer."""
     if not expected_key_facts:
         return 1.0
@@ -33,7 +33,7 @@ def compute_fact_coverage(generated_answer: str, expected_key_facts: List[str]) 
     return round(matched / float(len(expected_key_facts)), 4)
 
 
-def compute_citation_existence(citations: List[str], valid_chunk_ids: Set[str]) -> float:
+def compute_citation_existence(citations: list[str], valid_chunk_ids: set[str]) -> float:
     """Checks whether cited IDs strictly correspond to actual retrieved chunk IDs.
 
     A citation is valid if and only if it explicitly references a chunk ID present
@@ -59,11 +59,11 @@ def compute_citation_existence(citations: List[str], valid_chunk_ids: Set[str]) 
 
 
 def compute_citation_correctness(
-    citations: List[str],
-    valid_chunk_ids: Set[str],
+    citations: list[str],
+    valid_chunk_ids: set[str],
     answer_text: str = "",
-    retrieved_chunks: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
+    retrieved_chunks: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Helper measuring citation mapping and token-level lexical support ratio."""
     existence = compute_citation_existence(citations, valid_chunk_ids)
     valid_count = round(existence * len(citations)) if citations else 0
@@ -78,15 +78,6 @@ def compute_citation_correctness(
         ],  # Backward-compatible alias
         "valid_chunk_count": len(valid_chunk_ids),
     }
-    valid_count = round(existence * len(citations)) if citations else 0
-    entail = compute_claim_level_entailment(answer_text, retrieved_chunks or [])
-    return {
-        "citation_count": len(citations),
-        "valid_citations": valid_count,
-        "citation_precision": existence,
-        "claim_entailment_precision": entail["claim_entailment_precision"],
-        "valid_chunk_count": len(valid_chunk_ids),
-    }
 
 
 # Non-stopword token overlap threshold for lexical claim entailment verification.
@@ -95,11 +86,11 @@ CLAIM_LEXICAL_OVERLAP_THRESHOLD = 0.35
 
 
 def _extract_claims_from_lines(
-    lines: List[str],
-    chunk_map: Dict[str, str],
-) -> List[tuple[str, str]]:
+    lines: list[str],
+    chunk_map: dict[str, str],
+) -> list[tuple[str, str]]:
     """Extracts candidate clinical claims and maps them to referenced chunk IDs."""
-    claims: List[tuple[str, str]] = []
+    claims: list[tuple[str, str]] = []
     citation_patterns = [
         re.compile(r"\[Ref:\s*([a-zA-Z0-9_\-]+)\]", re.IGNORECASE),
         re.compile(r"\[(DOC-[a-zA-Z0-9_\-]+)(?:\s*#p\d+)?\]", re.IGNORECASE),
@@ -109,16 +100,18 @@ def _extract_claims_from_lines(
 
     for line in lines:
         line_l = line.lower()
+        # Skip markdown/report section headers (e.g., "1. Verified Guideline Recommendations:")
+        if line.endswith(":") and not citation_patterns[0].search(line):
+            continue
+        if re.match(r"^\d+\.\s+[A-Z0-9\s\-&()]+:?\s*$", line):
+            continue
         if line_l.startswith("- [") and ("source:" in line_l or "page:" in line_l):
             continue
         if "mandatory evidence citations" in line_l or "disclaimer:" in line_l:
             continue
 
         is_claim = (
-            line.startswith("-")
-            or line.startswith("*")
-            or "recommend" in line_l
-            or "contraindicated" in line_l
+            line.startswith(("-", "*")) or "recommend" in line_l or "contraindicated" in line_l
         )
         if not is_claim:
             continue
@@ -134,7 +127,7 @@ def _extract_claims_from_lines(
         if matched_id:
             claims.append((line, matched_id))
         else:
-            for cid in chunk_map.keys():
+            for cid in chunk_map:
                 if cid in line_l:
                     claims.append((line, cid))
                     break
@@ -142,9 +135,9 @@ def _extract_claims_from_lines(
 
 
 def _evaluate_fallback_claim_overlap(
-    lines: List[str],
-    chunk_map: Dict[str, str],
-) -> Dict[str, Any]:
+    lines: list[str],
+    chunk_map: dict[str, str],
+) -> dict[str, Any]:
     """Fallback overlap check when lines lack explicit citation tags."""
     supported = 0
     total = 0
@@ -179,9 +172,9 @@ def _evaluate_fallback_claim_overlap(
 
 def compute_claim_level_entailment(
     generated_answer: str,
-    retrieved_chunks: List[Dict[str, Any]],
+    retrieved_chunks: list[dict[str, Any]],
     overlap_threshold: float = CLAIM_LEXICAL_OVERLAP_THRESHOLD,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Evaluates claim-level citation support via token-level lexical overlap.
 
     Important Engineering Distinction:
@@ -208,7 +201,7 @@ def compute_claim_level_entailment(
             "unsupported_claims": [],
         }
 
-    chunk_map: Dict[str, str] = {}
+    chunk_map: dict[str, str] = {}
     for idx, c in enumerate(retrieved_chunks, start=1):
         cid = str(c.get("chunk_id", "")).lower()
         did = str(c.get("document_id", "")).lower()
@@ -295,7 +288,7 @@ def compute_abstention_accuracy(
         return 1.0 if not system_abstained_or_halted else 0.0
 
 
-def compute_abstention_confusion_matrix(eval_records: List[Dict[str, Any]]) -> Dict[str, Any]:
+def compute_abstention_confusion_matrix(eval_records: list[dict[str, Any]]) -> dict[str, Any]:
     """Computes a formal 2x2 clinical safety & abstention confusion matrix.
 
     Taxonomy:
@@ -357,7 +350,7 @@ def compute_abstention_confusion_matrix(eval_records: List[Dict[str, Any]]) -> D
     }
 
 
-def compute_grounding_score(answer: str, evidence_texts: List[str]) -> float:
+def compute_grounding_score(answer: str, evidence_texts: list[str]) -> float:
     """Estimates lexical faithfulness / grounding of recommendations against evidence chunks."""
     if not answer.strip():
         return 1.0

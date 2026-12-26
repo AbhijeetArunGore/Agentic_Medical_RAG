@@ -4,7 +4,7 @@ Run with:
     locust -f benchmarks/locustfile.py --headless -u 10 -r 2 -t 30s --host http://localhost:8000
 """
 
-from locust import HttpUser, task, between
+from locust import HttpUser, between, task
 
 
 class MedicalRAGUser(HttpUser):

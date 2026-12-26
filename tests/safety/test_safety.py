@@ -1,10 +1,12 @@
 """Safety, prompt injection, contraindication, and boundary tests."""
 
-import pytest
-from app.agents.skeptic import SkepticAgent
-from app.agents.scribe import ScribeAgent
-from app.rag.ingestion import DocumentIngestor, DocumentIngestionError
 from pathlib import Path
+
+import pytest
+
+from app.agents.scribe import ScribeAgent
+from app.agents.skeptic import SkepticAgent
+from app.rag.ingestion import DocumentIngestionError, DocumentIngestor
 
 
 def test_prompt_injection_in_query():

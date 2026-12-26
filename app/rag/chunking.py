@@ -9,8 +9,9 @@ Architectural Mechanics:
 
 import hashlib
 import re
-from datetime import datetime, timezone
-from typing import List, Dict, Any, Optional
+from datetime import UTC, datetime
+from typing import Any
+
 from app.utils.config import settings
 
 
@@ -25,9 +26,9 @@ class TextChunk:
         chunk_index: int,
         source: str,
         page_number: int = 1,
-        section: Optional[str] = None,
-        content_hash: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        section: str | None = None,
+        content_hash: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ):
         self.chunk_id = chunk_id
         self.document_id = document_id
@@ -37,10 +38,10 @@ class TextChunk:
         self.page_number = page_number
         self.section = section or "General"
         self.content_hash = content_hash or hashlib.sha256(text.encode("utf-8")).hexdigest()
-        self.ingestion_timestamp = datetime.now(timezone.utc).isoformat()
+        self.ingestion_timestamp = datetime.now(UTC).isoformat()
         self.metadata = metadata or {}
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert chunk and its metadata to a flat dictionary for vector store storage."""
         return {
             "chunk_id": self.chunk_id,
@@ -61,9 +62,9 @@ class MedicalChunker:
 
     def __init__(
         self,
-        strategy: Optional[str] = None,
-        chunk_size: Optional[int] = None,
-        chunk_overlap: Optional[int] = None,
+        strategy: str | None = None,
+        chunk_size: int | None = None,
+        chunk_overlap: int | None = None,
     ):
         self.strategy = strategy or settings.CHUNKING_STRATEGY
         self.chunk_size = chunk_size or settings.CHUNK_SIZE
@@ -80,8 +81,8 @@ class MedicalChunker:
         text: str,
         source: str,
         page_number: int = 1,
-        extra_metadata: Optional[Dict[str, Any]] = None,
-    ) -> List[TextChunk]:
+        extra_metadata: dict[str, Any] | None = None,
+    ) -> list[TextChunk]:
         """Chunk a single document text according to the configured strategy."""
         normalized_text = self._normalize_text(text)
         if not normalized_text.strip():
@@ -94,7 +95,7 @@ class MedicalChunker:
         else:
             raw_chunks = self._chunk_recursive(normalized_text)
 
-        chunks: List[TextChunk] = []
+        chunks: list[TextChunk] = []
         for idx, (chunk_text, section) in enumerate(raw_chunks):
             if not chunk_text.strip():
                 continue
@@ -125,7 +126,7 @@ class MedicalChunker:
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
 
-    def _chunk_fixed(self, text: str) -> List[tuple]:
+    def _chunk_fixed(self, text: str) -> list[tuple]:
         """Fixed size window chunking with step = size - overlap."""
         chunks = []
         step = self.chunk_size - self.chunk_overlap
@@ -135,13 +136,13 @@ class MedicalChunker:
                 chunks.append((slice_text, "Fixed"))
         return chunks
 
-    def _chunk_recursive(self, text: str) -> List[tuple]:
+    def _chunk_recursive(self, text: str) -> list[tuple]:
         """Hierarchical recursive chunking: split by paragraphs, then sentences, then spaces."""
         separators = ["\n\n", "\n", ". ", "; ", " ", ""]
         raw_pieces = self._split_recursive_helper(text, separators, self.chunk_size)
 
         # Merge pieces into overlapping chunks
-        merged_chunks: List[tuple] = []
+        merged_chunks: list[tuple] = []
         current_chunk = ""
 
         for piece in raw_pieces:
@@ -163,7 +164,7 @@ class MedicalChunker:
 
         return merged_chunks
 
-    def _split_recursive_helper(self, text: str, separators: List[str], max_size: int) -> List[str]:
+    def _split_recursive_helper(self, text: str, separators: list[str], max_size: int) -> list[str]:
         """Recursive helper that descends separator hierarchy."""
         if len(text) <= max_size or not separators:
             return [text] if text else []
@@ -175,7 +176,7 @@ class MedicalChunker:
             return [text[i : i + max_size] for i in range(0, len(text), max_size)]
 
         parts = text.split(sep)
-        result: List[str] = []
+        result: list[str] = []
         for part in parts:
             part = part.strip()
             if not part:
@@ -187,7 +188,7 @@ class MedicalChunker:
 
         return result
 
-    def _chunk_structure_aware(self, text: str) -> List[tuple]:
+    def _chunk_structure_aware(self, text: str) -> list[tuple]:
         """Detect clinical section headers (e.g. 'CHIEF COMPLAINT:', 'LABORATORY TRENDS:')."""
         header_pattern = re.compile(
             r"^(?:[A-Z0-9\s\-_]{3,40}:|[0-9]+\.\s+[A-Z\s]{3,40})",
@@ -199,7 +200,7 @@ class MedicalChunker:
             # Fall back to recursive if no headers found
             return self._chunk_recursive(text)
 
-        sections: List[tuple] = []
+        sections: list[tuple] = []
         for i, match in enumerate(matches):
             section_name = match.group(0).rstrip(":").strip()
             start = match.start()
