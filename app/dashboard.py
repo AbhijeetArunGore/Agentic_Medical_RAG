@@ -170,8 +170,13 @@ with st.sidebar:
         "3. Expand **Sources** to verify cited chunks.\n"
         "4. If evidence is insufficient, the app abstains safely."
     )
+    _emb_fn = retriever.vector_store.embedding_function
+    _emb_mode = getattr(
+        _emb_fn, "embedding_mode", "mock_configured" if _emb_fn.is_mock else "neural"
+    )
     st.caption(
-        f"Mode: {'Deterministic Mock LLM' if settings.MOCK_LLM else 'Live LLM'} · "
+        f"LLM: {settings.active_llm_provider} · "
+        f"Embeddings: {_emb_mode} · "
         f"Indexed chunks: {retriever.vector_store.count()}"
     )
 
@@ -187,6 +192,12 @@ st.markdown(
     f"<div class='disclaimer-bar'>⚠️ {get_localized('disclaimer', lang)}</div>",
     unsafe_allow_html=True,
 )
+if getattr(_emb_fn, "is_fallback", False):
+    st.warning(
+        "Neural embeddings (`all-MiniLM-L6-v2`) are unavailable or not cached locally; "
+        "running deterministic CRC32 offline fallback (`mock-crc32-384d`). "
+        "Retrieval scores are NOT equivalent to neural semantic retrieval."
+    )
 xl_note = get_localized("cross_lingual_note", lang)
 if xl_note:
     st.info(xl_note)

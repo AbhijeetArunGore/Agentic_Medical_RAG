@@ -362,6 +362,9 @@ class ReadyResponse(BaseModel):
     ready: bool
     indexed_documents: int
     vector_store_status: str
+    embedding_mode: str = "neural"
+    embedding_model: str = ""
+    embedding_is_fallback: bool = False
 
 
 class QueryRequest(BaseModel):
@@ -425,6 +428,7 @@ class EvaluationResponse(BaseModel):
     abstained: bool = False
     abstention_reason: str | None = None
     evidence_validation: dict[str, Any] | None = None
+    llm_metrics: dict[str, Any] | None = None
     language: str = "en"
     disclaimer: str | None = None
     emergency_notice: str | None = None
@@ -486,7 +490,18 @@ def ready():
     try:
         retriever = get_retriever()
         count = retriever.vector_store.count()
-        return ReadyResponse(ready=True, indexed_documents=count, vector_store_status="online")
+        emb_fn = retriever.vector_store.embedding_function
+        emb_mode = getattr(
+            emb_fn, "embedding_mode", "mock_configured" if emb_fn.is_mock else "neural"
+        )
+        return ReadyResponse(
+            ready=True,
+            indexed_documents=count,
+            vector_store_status="online",
+            embedding_mode=emb_mode,
+            embedding_model=emb_fn.model_identifier,
+            embedding_is_fallback=bool(getattr(emb_fn, "is_fallback", False)),
+        )
     except Exception as e:
         logger.error(f"Readiness check failed: {e.__class__.__name__}")
         raise HTTPException(
@@ -576,6 +591,7 @@ def evaluate_patient(request: EvaluationRequest, http_request: Request = None): 
             "citations": [],
             "validated_citations": [],
             "evidence_validation": None,
+            "llm_metrics": None,
             "iteration_count": 0,
             "max_iterations": settings.MAX_AGENT_ITERATIONS,
         }
@@ -636,6 +652,7 @@ def evaluate_patient(request: EvaluationRequest, http_request: Request = None): 
             abstained=abstained,
             abstention_reason=final_state.get("abstention_reason", None),
             evidence_validation=final_state.get("evidence_validation", None),
+            llm_metrics=final_state.get("llm_metrics", None),
             language=lang,
             disclaimer=get_localized("disclaimer", lang),
             emergency_notice=emergency_notice,
@@ -714,7 +731,8 @@ async def upload_document(http_request: Request, file: Annotated[UploadFile, Fil
     principal = _get_principal(http_request)
     _require_write(principal)
 
-    filename = Path(file.filename or "upload.txt").name
+    raw_name = (file.filename or "upload.txt").replace("\\", "/").split("/")[-1]
+    filename = Path(raw_name).name
     suffix = Path(filename).suffix.lower()
     if suffix not in DocumentIngestor.SUPPORTED_EXTENSIONS:
         raise HTTPException(
@@ -966,11 +984,25 @@ def get_audit_events(limit: int = 50, http_request: Request = None):  # type: ig
 @router.get("/diagnostics", tags=["Observability"])
 def get_diagnostics():
     """Returns runtime telemetry without exposing internal keys or sensitive content."""
+    retriever = get_retriever()
+    emb_fn = retriever.vector_store.embedding_function
+    emb_mode = getattr(emb_fn, "embedding_mode", "mock_configured" if emb_fn.is_mock else "neural")
     return {
         "status": "operational",
         "version": _API_VERSION,
         "environment": settings.ENVIRONMENT,
         "mock_llm": settings.MOCK_LLM,
+        "active_llm_provider": settings.active_llm_provider,
+        "llm_model": (
+            settings.OLLAMA_MODEL
+            if settings.active_llm_provider == "ollama"
+            else (
+                "deterministic" if settings.active_llm_provider == "mock" else settings.MODEL_NAME
+            )
+        ),
+        "embedding_mode": emb_mode,
+        "embedding_model": emb_fn.model_identifier,
+        "embedding_is_fallback": bool(getattr(emb_fn, "is_fallback", False)),
         "auth_enabled": is_auth_configured(),
         "rate_limit_per_minute": settings.RATE_LIMIT_PER_MINUTE,
         "retrieval_mode": settings.RETRIEVAL_MODE,

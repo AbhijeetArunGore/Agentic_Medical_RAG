@@ -68,6 +68,7 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
         self.force_mock = force_mock
         self._st_model = None
         self._initialization_attempted = False
+        self._fallback_reason: str | None = None
 
     @property
     def is_mock(self) -> bool:
@@ -76,6 +77,27 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
             return True
         model = self._get_model()
         return model is None
+
+    @property
+    def is_fallback(self) -> bool:
+        """True only when neural embeddings were requested but fell back to CRC32 offline vectors."""
+        if self.force_mock or settings.MOCK_EMBEDDINGS:
+            return False
+        return self._get_model() is None
+
+    @property
+    def embedding_mode(self) -> str:
+        """Returns explicit mode: 'neural', 'mock_configured', or 'mock_fallback'."""
+        if self.force_mock or settings.MOCK_EMBEDDINGS:
+            return "mock_configured"
+        if self._get_model() is not None:
+            return "neural"
+        return "mock_fallback"
+
+    @property
+    def fallback_reason(self) -> str | None:
+        """Returns error class when neural embeddings fell back, else None."""
+        return self._fallback_reason
 
     @property
     def model_identifier(self) -> str:
@@ -106,9 +128,12 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
 
                 logger.info(f"Loading SentenceTransformer: {self.model_name}")
                 self._st_model = SentenceTransformer(self.model_name, local_files_only=True)
+                self._fallback_reason = None
             except Exception as e:  # noqa: BLE001
+                self._fallback_reason = e.__class__.__name__
                 logger.warning(
-                    f"SentenceTransformer unavailable or network restricted ({e}). Using deterministic offline embeddings."
+                    f"SentenceTransformer unavailable or cache missing ({e}). "
+                    "Using deterministic offline fallback embeddings (not equivalent to neural retrieval)."
                 )
                 self._st_model = None
 
@@ -122,6 +147,7 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
                 embeddings = model.encode(input, convert_to_numpy=True, normalize_embeddings=True)
                 return embeddings.tolist()
             except Exception as e:  # noqa: BLE001
+                self._fallback_reason = e.__class__.__name__
                 logger.warning(f"Error during neural embedding inference ({e}); falling back.")
 
         return [_deterministic_hash_vector(doc) for doc in input]

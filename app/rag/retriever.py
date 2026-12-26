@@ -188,6 +188,9 @@ class RetrievalDiagnostics(BaseModel):
     chunk_ids: list[str] = Field(default_factory=list)
     sources: list[str] = Field(default_factory=list)
     sections: list[str] = Field(default_factory=list)
+    embedding_mode: str = "neural"
+    embedding_model: str = ""
+    embedding_is_fallback: bool = False
 
 
 class RetrievalResult(BaseModel):
@@ -533,6 +536,7 @@ class MedicalRetriever:
 
         duration = (time.perf_counter() - start_time) * 1000.0
 
+        emb_fn = self.vector_store.embedding_function
         diagnostics = RetrievalDiagnostics(
             query=query,
             strategy=mode,
@@ -543,6 +547,11 @@ class MedicalRetriever:
             chunk_ids=[c.chunk_id for c in final_chunks],
             sources=[c.source for c in final_chunks],
             sections=[c.section for c in final_chunks],
+            embedding_mode=getattr(
+                emb_fn, "embedding_mode", "mock_configured" if emb_fn.is_mock else "neural"
+            ),
+            embedding_model=emb_fn.model_identifier,
+            embedding_is_fallback=bool(getattr(emb_fn, "is_fallback", False)),
         )
 
         logger.info(
