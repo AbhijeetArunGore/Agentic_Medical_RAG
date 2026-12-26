@@ -25,6 +25,7 @@ services:
       ENABLE_METRICS: ${ENABLE_METRICS:-true}
     volumes:
       - medical_vector_data:/app/vector_db
+      - hf_model_cache:/home/appuser/.cache/huggingface
       - ./data:/app/data:ro
     security_opt:
       - no-new-privileges:true
@@ -65,6 +66,7 @@ services:
       VECTOR_DB_PATH: /app/vector_db
     volumes:
       - medical_vector_data:/app/vector_db
+      - hf_model_cache:/home/appuser/.cache/huggingface
       - ./data:/app/data:ro
     security_opt:
       - no-new-privileges:true
@@ -86,4 +88,6 @@ services:
 
 volumes:
   medical_vector_data:
+    driver: local
+  hf_model_cache:
     driver: local
