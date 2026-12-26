@@ -67,17 +67,81 @@ Note: `docker-compose.yml` binds ports to `127.0.0.1` by default, sets `no-new-p
 | **Ingestion & Persistence** | `PASS` | `POST /documents/ingest` (`200`, 1 chunk) → `docker compose restart api` → `GET /ready` (`indexed_documents=1`, `smoke_persisted=True`) → `DELETE /api/v1/documents/{id}` (`200`) |
 | **Negative Config Validation** | `PASS` | `CHUNK_SIZE=100 CHUNK_OVERLAP=200` exited `1` with Pydantic `ValidationError` |
 | **Logs & Graceful Shutdown** | `PASS` | Structured JSON logs with `request_id` (zero secrets/raw queries); `docker compose down -v` exited `0` |
-| **Air-Gapped Embeddings Note** | `INFO` | Container fell back cleanly to deterministic CRC32 embeddings when `huggingface.co` was unreachable; pre-populate the `hf_model_cache` volume for neural embeddings in restricted networks. |
+| **Air-Gapped Embeddings Note** | `INFO` | Container fell back cleanly to deterministic CRC32 embeddings (`embedding_mode="mock_fallback"`, `embedding_is_fallback=true`) when `huggingface.co` was unreachable. Pre-populate `hf_model_cache` for neural embeddings. |
+
+### Pre-Populating Hugging Face Model Cache (Restricted / Air-Gapped Networks)
+
+Because `MedicalEmbeddingFunction` loads with `local_files_only=True` to avoid hanging network calls during offline startup, containers without pre-cached weights fall back to `mock-crc32-384d` (surfaced transparently on `/ready`, `/diagnostics`, and the Streamlit warning banner).
+
+To run **neural `all-MiniLM-L6-v2` embeddings** inside Docker:
+
+```bash
+# Option A: Populate the named volume once from a machine with HuggingFace access
+docker run --rm -v agentic_medical_rag_hf_model_cache:/cache \
+  -e HF_HOME=/cache python:3.11-slim \
+  bash -c "pip install -q huggingface_hub && python -c \"from huggingface_hub import snapshot_download; snapshot_download('sentence-transformers/all-MiniLM-L6-v2')\""
+
+# Option B: Bind-mount an already-populated host HuggingFace cache read-only in docker-compose.yml:
+#   - ${USERPROFILE:-$HOME}/.cache/huggingface:/home/appuser/.cache/huggingface:ro
+```
+
+Verify active mode after startup:
+```bash
+curl -fsS http://127.0.0.1:8000/ready
+# Expected when neural cache is present:
+# {"ready":true,...,"embedding_mode":"neural","embedding_model":"sentence-transformers/all-MiniLM-L6-v2","embedding_is_fallback":false}
+```
 
 ---
 
-## 3. Cloud Hosting Assessment (Not Provisioned)
+## 3. Cloud Deployment Blueprint (NOT Provisioned)
 
-| Option | Persistent Storage | CPU/RAM Fit | Cold Starts | Verdict |
+```mermaid
+flowchart LR
+    User["HTTPS Client"] -->|TLS 1.3| Proxy["Reverse Proxy (Caddy / ALB)"]
+    Proxy -->|/api/*| API["FastAPI Container (UID 10001, 2 vCPU / 2-4 GB)"]
+    Proxy -->|/| UI["Streamlit Container (UID 10001, 1 vCPU / 2 GB)"]
+    API --> Vol[("Persistent Disk / EFS\nChromaDB + SQLite WAL")]
+    UI --> Vol
+    API -.->|Optional HTTPS + Secret| LLM["Managed LLM API / Private Ollama GPU"]
+    API -.->|Scrape /metrics| Mon["Prometheus + Grafana + Log Aggregator"]
+```
+
+### Reverse Proxy / HTTPS Snippet (`Caddyfile`, Example)
+```caddy
+rag-staging.example.com {
+    handle_path /api/* {
+        reverse_proxy 127.0.0.1:8000
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8501
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+    }
+}
+```
+
+### Secret Management, Backup & Rollback
+
+- **Secrets:** Never bake `.env` or keys into images. Inject `API_KEY_SCOPES`, `OPENAI_API_KEY`, and `CORS_ORIGINS` via AWS Secrets Manager / SSM Parameter Store, Fly/Render Secret Env, or Docker Secrets. Never expose an unauthenticated instance publicly.
+- **Backup (`medical_vector_data` volume):**
+  ```bash
+  docker run --rm -v agentic_medical_rag_medical_vector_data:/data -v "$(pwd)":/backup alpine \
+    tar czf /backup/vector_db_backup_$(date +%Y%m%d).tar.gz -C /data .
+  ```
+- **Restore:** Stop services (`docker compose down`), extract tarball into the volume, restart (`docker compose up -d`), and verify `GET /ready` `indexed_documents`.
+- **Rollback:** Pin immutable image tags (e.g., `ghcr.io/<org>/agentic-medical-rag:<git-sha>`). To roll back, redeploy the previous tag and run `GET /health`, `GET /ready`, and a synthetic smoke query.
+
+### Estimated Monthly Infrastructure Costs (Staging Assumptions — Not Provisioned)
+
+| Option | Persistent Storage | CPU/RAM Fit | Est. Monthly Cost (USD, On-Demand)* | Verdict |
 |---|---|---|---|---|
-| **AWS ECS Fargate + EFS** | Yes (EFS for ChromaDB) | 2 vCPU / 4 GB fits SentenceTransformers CPU | Low with min task=1 | Strongest AWS production path for API + Streamlit |
-| **AWS EC2 (t3.medium/large)** | EBS volume | Simple single-host Docker Compose | None | Lowest ops overhead for demos |
-| **Render / Railway** | Persistent disk add-on | 2–4 GB RAM required if loading PyTorch/MiniLM | Moderate | Easiest PaaS demo hosting (use `MOCK_EMBEDDINGS=true` for 512 MB tiers) |
-| **Hugging Face Spaces (Docker)** | Limited ephemeral unless persistent storage enabled | Good for Streamlit UI demo | Moderate | Best free portfolio demo if using `MOCK_EMBEDDINGS=true` or small CPU tier |
+| **AWS EC2 (`t3.medium` / `t3.large`)** | EBS gp3 (20 GB) | 2 vCPU / 4–8 GB fits SentenceTransformers CPU | **~$32 – $65/mo** (+ EBS ~$2/mo) | Lowest ops overhead for Docker Compose staging |
+| **AWS ECS Fargate + EFS** | Yes (EFS for ChromaDB) | 2 vCPU / 4 GB task | **~$75 – $120/mo** (+ ALB ~$18/mo) | Strongest AWS path for managed API + UI |
+| **Render / Railway** | Persistent disk (10 GB) | 2–4 GB RAM required for PyTorch/MiniLM | **~$25 – $55/mo** | Easiest PaaS staging demo (`MOCK_EMBEDDINGS=true` fits 512 MB tiers ~$7/mo) |
+| **Hugging Face Spaces (Docker)** | Persistent storage add-on | CPU Basic (2 vCPU / 16 GB) | **$0 (ephemeral)** / **~$5–$10/mo** storage | Good portfolio UI demo (synthetic data only) |
 
-**Hardware note:** GPU is **not** required for `all-MiniLM-L6-v2` (384-dim) or deterministic mock mode. If adding local LLM inference (Ollama), provision at least 8–16 GB RAM (or GPU for low-latency generation).
+*\*Illustrative ballpark estimates as of 2026 excluding external LLM token fees, NAT gateways, domain/TLS extras, and multi-AZ HA. Verify live vendor pricing before provisioning. Do not store real PHI on these staging configurations without formal BAA/compliance review.*

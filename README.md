@@ -5,7 +5,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-blue?logo=python)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?logo=fastapi)
-![Tests](https://img.shields.io/badge/Tests-115%20Passing-success)
+![Tests](https://img.shields.io/badge/Tests-120%20Passing-success)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 > **Clinical Disclaimer:** This repository is an **educational and applied AI engineering research prototype** using synthetic data only. It is **not** an FDA/CE-cleared medical device, is **not** HIPAA-certified, and must **not** be used for real patient diagnosis or prescribing.
@@ -29,7 +29,7 @@ Naive LLM-based medical Q&A fails in predictable ways: fabricated citations, mis
 
 | Dimension | Verified Evidence (`feature/production-hardening`) |
 |---|---|
-| **Automated Tests** | **115 / 115 passing** (`pytest tests/ --cov=app`, **86% total `app/` coverage**; `main.py` **97%**, `auth.py` **98%**, `i18n.py` **95%**, `store.py` **85%**, `ingestion.py` **94%**, `skeptic.py` **90%**, `dashboard.py` **61%**) |
+| **Automated Tests** | **120 / 120 passing** (`pytest tests/ --cov=app`, **86% total `app/` coverage**; `main.py` **97%**, `auth.py` **98%**, `i18n.py` **95%**, `researcher.py` **100%**, `skeptic.py` **95%**, `embeddings.py` **93%**, `ingestion.py` **94%**, `store.py` **85%**, `dashboard.py` **61%**) |
 | **Static Analysis & SAST** | `black --check`, `ruff check` (pinned `0.17.8`), `flake8`, and `bandit -r app -ll` all exit `0` |
 | **Dependency Advisories** | **14 `pip-audit` entries** (8 unique IDs across `chromadb 1.5.9`, `pillow 13.0.0`, `orjson 3.13.0`; no patched PyPI releases yet) — individually triaged in [docs/SECURITY_ADVISORIES.md](docs/SECURITY_ADVISORIES.md) |
 | **Auth / RBAC / Persistence** | Scoped API keys (`API_KEY_SCOPES`: `admin`/`user`/`reader`), credential-derived tenant ownership, SQLite WAL store (conversations, feedback, audit), `/api/v1/*` routes |
@@ -237,7 +237,7 @@ GitHub Actions workflows:
 - **Scoped Keys vs Full IdP:** `API_KEY_SCOPES` enforces credential-derived RBAC (`admin`/`user`/`reader`) and tenant ownership, whereas legacy `API_KEY`/`API_KEYS` remain shared-secret auth for single-user dev.
 - **Process-Local State:** LangGraph `MemorySaver` and the in-memory rate limiter reset on restart and require PostgreSQL/Redis for multi-replica deployments.
 - **Lexical Claim Validation:** Evidence validation uses non-stopword lexical overlap (`>= 0.35`) and drug-class conflict rules, **not** a formal NLI entailment model.
-- **Docker Offline Embeddings & Cloud:** Local Docker Compose **runtime** is verified (`PASS`), though containers without egress to `huggingface.co` fall back gracefully to deterministic CRC32 embeddings unless `hf_model_cache` is pre-populated. No cloud deployment is provisioned.
+- **Docker Offline Embeddings & Cloud:** `/ready`, `/diagnostics`, `RetrievalDiagnostics`, and the Streamlit UI now explicitly surface `embedding_mode` (`neural` | `mock_configured` | `mock_fallback`) and `embedding_is_fallback` so offline CRC32 fallback is never silently treated as neural retrieval. Pre-populate `hf_model_cache` (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)) for neural embeddings in restricted networks. No cloud deployment is provisioned.
 
 See [docs/RELEASE_GATE_REPORT.md](docs/RELEASE_GATE_REPORT.md) for the full 20-dimension scorecard and failure-by-failure audit.
 
