@@ -42,7 +42,7 @@ Naive LLM-based medical Q&A fails in predictable ways: fabricated citations, mis
 | **Held-Out Eval (`synthetic_ext_16`)** | In-Scope Hit Rate@5: **100% (8/8)** • OOS Clean Abstention: **100% (8/8)** • Decision Acc: **100% (16/16)** • OOS Leakage: **0.0%** |
 | **Safety Eval (`golden_32`, MOCK LLM)** | TP=15, FN=1, TN=16, FP=0 (Safety Recall **93.8%**, Specificity **100.0%**, Precision **100.0%**, F1 **0.9677**, Claim Lexical Support **1.0000**) |
 | **Real LLM Eval (`qwen2.5:3b-instruct`, Ollama)** | **25 calls / 0 fallbacks / 0 errors** • TP=16, FN=0, TN=16, FP=0 (**100% Safety Recall & Specificity**, caught `MED-Q024` via `INSUFFICIENT EVIDENCE:`) • Grounding **0.7078** • Claim Support **0.9896** • E2E P50 **12.6 s** (CPU) • `16,394` tokens (`$0` API cost) |
-| **Docker & Cloud Status** | CI `docker-build`: **PASS** (GitHub Actions Ubuntu) • Local Docker Compose **runtime**: **BLOCKED** (Docker Desktop daemon stopped) • Cloud deployment: **Not provisioned** |
+| **Docker & Cloud Status** | Local Docker Compose **runtime: `PASS`** (CPU-only `/opt/venv`, `3.35 GB` image, non-root `uid=10001`, `CapDrop=[ALL]`, `api` `585 MiB / 2 GiB`, `dashboard` `56 MiB / 2 GiB`, persistence across restart & bad-config rejection verified) • CI `docker-build`: **`PASS`** • Cloud deployment: **Not provisioned** |
 
 ---
 
@@ -112,7 +112,7 @@ docker compose up --build -d
 curl -fsS http://127.0.0.1:8000/health
 curl -fsS http://127.0.0.1:8000/ready
 ```
-*(Docker image build is defined in `Dockerfile` and CI `docker-build`, but could not be executed locally here because the Docker daemon was stopped.)*
+*(Verified locally on Docker Desktop `4.79.0` / Engine `29.5.3` / Compose `v5.1.4`: both `api` and `dashboard` reached `healthy`, persistence survived `docker compose restart api`, and clean `docker compose down -v` exited `0`. Inside restricted networks without `huggingface.co` access, embeddings gracefully fall back to deterministic CRC32 offline vectors unless the HF cache volume is pre-populated.)*
 
 ---
 
@@ -237,7 +237,7 @@ GitHub Actions workflows:
 - **Scoped Keys vs Full IdP:** `API_KEY_SCOPES` enforces credential-derived RBAC (`admin`/`user`/`reader`) and tenant ownership, whereas legacy `API_KEY`/`API_KEYS` remain shared-secret auth for single-user dev.
 - **Process-Local State:** LangGraph `MemorySaver` and the in-memory rate limiter reset on restart and require PostgreSQL/Redis for multi-replica deployments.
 - **Lexical Claim Validation:** Evidence validation uses non-stopword lexical overlap (`>= 0.35`) and drug-class conflict rules, **not** a formal NLI entailment model.
-- **Docker Runtime & Cloud:** CI `docker-build` passes on Ubuntu Linux, but local Docker Compose **runtime** remains **BLOCKED** (Docker Desktop daemon stopped) and no cloud deployment is provisioned.
+- **Docker Offline Embeddings & Cloud:** Local Docker Compose **runtime** is verified (`PASS`), though containers without egress to `huggingface.co` fall back gracefully to deterministic CRC32 embeddings unless `hf_model_cache` is pre-populated. No cloud deployment is provisioned.
 
 See [docs/RELEASE_GATE_REPORT.md](docs/RELEASE_GATE_REPORT.md) for the full 20-dimension scorecard and failure-by-failure audit.
 

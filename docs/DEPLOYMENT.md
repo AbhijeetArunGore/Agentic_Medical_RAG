@@ -1,6 +1,6 @@
 # Deployment Guide
 
-> **Deployment Status:** **NOT deployed to a cloud environment.** All verification in this branch was performed locally on Python 3.12.6 (Windows 11). The Docker daemon was not running on the local host during hardening, so the Docker image build is configured in CI (`docker-build` job in `.github/workflows/ci.yml`) and remains unverified locally until Docker Desktop is started.
+> **Deployment Status:** **Verified locally via Docker Compose (`PASS`); NOT deployed to a cloud environment.** All runtime verification was performed on Docker Desktop `4.79.0` (Engine `29.5.3`, Compose `v5.1.4`, `linux/amd64`) and Python `3.12.6` (Windows 11). CI `docker-build` also passes on Ubuntu Linux.
 
 ---
 
@@ -54,7 +54,20 @@ Tear down while keeping persisted vector store volume:
 docker compose down
 ```
 
-Note: `docker-compose.yml` binds ports to `127.0.0.1` by default, sets `no-new-privileges:true`, `cap_drop: [ALL]`, memory/CPU limits (`2g` / `2.0` CPUs for API), and JSON structured logging.
+Note: `docker-compose.yml` binds ports to `127.0.0.1` by default, sets `no-new-privileges:true`, `cap_drop: [ALL]`, memory/CPU limits (`2g` / `2.0` CPUs for API), persistent `medical_vector_data` and `hf_model_cache` volumes, and JSON structured logging.
+
+### Verified Local Docker Compose Runtime Evidence (2026-12-26)
+
+| Check | Result | Measured Evidence |
+|---|---|---|
+| **CPU-only `/opt/venv` Build** | `PASS` | `3.35 GB` per image (eliminated 3+ GB unused NVIDIA CUDA wheels) |
+| **Hardening & Non-Root** | `PASS` | `uid=10001(appuser)`, `CapDrop=[ALL]`, `no-new-privileges:true`, `Restart=unless-stopped` |
+| **Probes & UI** | `PASS` | `GET /health` `200` (`2.18 ms`, security headers), `GET /ready` `200` (`8.65 s` cold start), `GET /metrics` `200`, Streamlit `/_stcore/health` `200`, `/` `200` |
+| **Memory Usage** | `PASS` | `api`: **`585.1 MiB / 2 GiB (28.57%)`** • `dashboard`: **`56.25 MiB / 2 GiB (2.75%)`** |
+| **Ingestion & Persistence** | `PASS` | `POST /documents/ingest` (`200`, 1 chunk) → `docker compose restart api` → `GET /ready` (`indexed_documents=1`, `smoke_persisted=True`) → `DELETE /api/v1/documents/{id}` (`200`) |
+| **Negative Config Validation** | `PASS` | `CHUNK_SIZE=100 CHUNK_OVERLAP=200` exited `1` with Pydantic `ValidationError` |
+| **Logs & Graceful Shutdown** | `PASS` | Structured JSON logs with `request_id` (zero secrets/raw queries); `docker compose down -v` exited `0` |
+| **Air-Gapped Embeddings Note** | `INFO` | Container fell back cleanly to deterministic CRC32 embeddings when `huggingface.co` was unreachable; pre-populate the `hf_model_cache` volume for neural embeddings in restricted networks. |
 
 ---
 
