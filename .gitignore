@@ -47,6 +47,8 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 pytestdebug.log
 
 # Virtual Environments
@@ -81,3 +83,7 @@ benchmarks/reports/*
 *.swp
 *.swo
 .DS_Store
+
+# Personal learning notes (do not commit)
+education/
+learning_notes/

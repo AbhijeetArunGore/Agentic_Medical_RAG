@@ -8,14 +8,17 @@ Architectural Mechanics:
 - Diagnostic Retrieval: Returns document texts, scores, and chunk provenance metadata.
 """
 
-import math
-import chromadb
+import contextlib
+import threading
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any
+
+import chromadb
+from chromadb.errors import NotFoundError
 from pydantic import BaseModel
 
-from app.rag.embeddings import MedicalEmbeddingFunction
 from app.rag.chunking import TextChunk
+from app.rag.embeddings import MedicalEmbeddingFunction
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
@@ -101,30 +104,41 @@ class RetrievedChunk(BaseModel):
     source: str
     page_number: int
     section: str
-    metadata: Dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
 
 
 class IncompatibleEmbeddingSpaceError(RuntimeError):
     """Raised when active embedding model does not match persisted vector collection metadata."""
 
-    pass
-
 
 class VectorStoreManager:
     """Manages persistent ChromaDB vector storage with safe lifecycle handling."""
 
+    def _build_collection_metadata(self) -> dict[str, Any]:
+        """Builds canonical metadata recording the active embedding coordinate space."""
+        active_model = self.embedding_function.model_identifier
+        active_mode = "mock" if self.embedding_function.is_mock else "neural"
+        return {
+            "hnsw:space": "cosine",
+            "embedding_model": active_model,
+            "embedding_mode": active_mode,
+            "embedding_dim": 384,
+        }
+
     def __init__(
         self,
-        persist_directory: Optional[Path] = None,
-        collection_name: Optional[str] = None,
-        embedding_function: Optional[MedicalEmbeddingFunction] = None,
+        persist_directory: Path | None = None,
+        collection_name: str | None = None,
+        embedding_function: MedicalEmbeddingFunction | None = None,
         force_reseed: bool = False,
-        force_recreate: Optional[bool] = None,
+        force_recreate: bool | None = None,
     ):
         self.persist_directory = Path(persist_directory or settings.VECTOR_DB_DIR)
         self.persist_directory.mkdir(parents=True, exist_ok=True)
         self.collection_name = collection_name or settings.COLLECTION_NAME
         self.embedding_function = embedding_function or MedicalEmbeddingFunction()
+        self._lock = threading.RLock()
+        self._generation: int = 0
         should_reseed = force_reseed or (force_recreate is True)
 
         logger.info(f"Initializing ChromaDB client at: {self.persist_directory}")
@@ -132,12 +146,7 @@ class VectorStoreManager:
 
         active_model = self.embedding_function.model_identifier
         active_mode = "mock" if self.embedding_function.is_mock else "neural"
-        target_metadata = {
-            "hnsw:space": "cosine",
-            "embedding_model": active_model,
-            "embedding_mode": active_mode,
-            "embedding_dim": 384,
-        }
+        target_metadata = self._build_collection_metadata()
 
         if should_reseed:
             try:
@@ -145,13 +154,14 @@ class VectorStoreManager:
                 logger.info(
                     f"Deleted existing collection '{self.collection_name}' on force_reseed."
                 )
-            except Exception:
+            except (NotFoundError, ValueError):
                 pass
             self.collection = self.client.create_collection(
                 name=self.collection_name,
                 embedding_function=self.embedding_function,
                 metadata=target_metadata,
             )
+            self._generation += 1
             return
 
         # Check existing collection compatibility
@@ -193,54 +203,62 @@ class VectorStoreManager:
                 f"embedding function configuration ({e}). Reseed explicitly via force_reseed=True or "
                 f"'python main.py --setup-db'."
             ) from e
-        except Exception:
+        except NotFoundError:
             self.collection = self.client.get_or_create_collection(
                 name=self.collection_name,
                 embedding_function=self.embedding_function,
                 metadata=target_metadata,
             )
 
+    @property
+    def generation(self) -> int:
+        """Monotonic counter incremented whenever collection contents mutate."""
+        return self._generation
+
     def count(self) -> int:
         """Returns the number of indexed records in the collection."""
-        return self.collection.count()
+        with self._lock:
+            return self.collection.count()
 
-    def add_chunks(self, chunks: List[TextChunk]) -> int:
+    def add_chunks(self, chunks: list[TextChunk]) -> int:
         """Indexes TextChunk objects, skipping any chunks already present."""
         if not chunks:
             return 0
 
-        chunk_ids = [c.chunk_id for c in chunks]
-        # Check existing
-        existing = self.collection.get(ids=chunk_ids)
-        existing_ids = set(existing.get("ids", []))
+        with self._lock:
+            chunk_ids = [c.chunk_id for c in chunks]
+            # Check existing
+            existing = self.collection.get(ids=chunk_ids)
+            existing_ids = set(existing.get("ids", []))
 
-        new_chunks = [c for c in chunks if c.chunk_id not in existing_ids]
-        if not new_chunks:
-            logger.info("All provided chunks already indexed; no new chunks to add.")
-            return 0
+            new_chunks = [c for c in chunks if c.chunk_id not in existing_ids]
+            if not new_chunks:
+                logger.info("All provided chunks already indexed; no new chunks to add.")
+                return 0
 
-        documents = [c.text for c in new_chunks]
-        ids = [c.chunk_id for c in new_chunks]
-        metadatas = [
-            {
-                "document_id": c.document_id,
-                "source": c.source,
-                "page_number": c.page_number,
-                "section": c.section,
-                "chunk_index": c.chunk_index,
-                "content_hash": c.content_hash,
-                **c.metadata,
-            }
-            for c in new_chunks
-        ]
+            documents = [c.text for c in new_chunks]
+            ids = [c.chunk_id for c in new_chunks]
+            metadatas = [
+                {
+                    "document_id": c.document_id,
+                    "source": c.source,
+                    "page_number": c.page_number,
+                    "section": c.section,
+                    "chunk_index": c.chunk_index,
+                    "content_hash": c.content_hash,
+                    **c.metadata,
+                }
+                for c in new_chunks
+            ]
 
-        self.collection.add(documents=documents, ids=ids, metadatas=metadatas)
-        logger.info(f"Indexed {len(new_chunks)} new chunks into '{self.collection_name}'.")
-        return len(new_chunks)
+            self.collection.add(documents=documents, ids=ids, metadatas=metadatas)
+            self._generation += 1
+            logger.info(f"Indexed {len(new_chunks)} new chunks into '{self.collection_name}'.")
+            return len(new_chunks)
 
     def seed_initial_knowledge_base(
         self,
-        guidelines: Optional[List[Dict[str, Any]]] = None,
+        guidelines: list[dict[str, Any]] | None = None,
         force_reseed: bool = False,
     ) -> int:
         """Seeds default clinical guidelines if not already present or if force_reseed=True."""
@@ -248,52 +266,49 @@ class VectorStoreManager:
         ids = [g["id"] for g in data_to_seed]
 
         active_model = self.embedding_function.model_identifier
-        active_mode = "mock" if self.embedding_function.is_mock else "neural"
-        target_metadata = {
-            "hnsw:space": "cosine",
-            "embedding_model": active_model,
-            "embedding_mode": active_mode,
-            "embedding_dim": 384,
-        }
+        target_metadata = self._build_collection_metadata()
 
-        if force_reseed:
-            try:
-                self.client.delete_collection(name=self.collection_name)
-                logger.info(f"Deleted collection '{self.collection_name}' for clean reseed.")
-            except Exception as e:
-                logger.info(f"Collection deletion during force_reseed: {e}")
+        with self._lock:
+            if force_reseed:
+                try:
+                    self.client.delete_collection(name=self.collection_name)
+                    logger.info(f"Deleted collection '{self.collection_name}' for clean reseed.")
+                except (NotFoundError, ValueError) as e:
+                    logger.info(f"Collection deletion during force_reseed: {e}")
 
-            self.collection = self.client.get_or_create_collection(
-                name=self.collection_name,
-                embedding_function=self.embedding_function,
-                metadata=target_metadata,
+                self.collection = self.client.get_or_create_collection(
+                    name=self.collection_name,
+                    embedding_function=self.embedding_function,
+                    metadata=target_metadata,
+                )
+                self._generation += 1
+
+            existing = self.collection.get(ids=ids)
+            existing_ids = set(existing.get("ids", []))
+
+            items_to_add = [g for g in data_to_seed if g["id"] not in existing_ids]
+            if not items_to_add:
+                logger.info("Default guidelines already seeded in vector collection.")
+                return self.collection.count()
+
+            documents = [g["text"] for g in items_to_add]
+            add_ids = [g["id"] for g in items_to_add]
+            metadatas = [g.get("metadata", {}) for g in items_to_add]
+
+            self.collection.add(documents=documents, metadatas=metadatas, ids=add_ids)
+            self._generation += 1
+            logger.info(
+                f"Seeded {len(items_to_add)} documents into collection '{self.collection_name}' with model '{active_model}'."
             )
-
-        existing = self.collection.get(ids=ids)
-        existing_ids = set(existing.get("ids", []))
-
-        items_to_add = [g for g in data_to_seed if g["id"] not in existing_ids]
-        if not items_to_add:
-            logger.info("Default guidelines already seeded in vector collection.")
             return self.collection.count()
-
-        documents = [g["text"] for g in items_to_add]
-        add_ids = [g["id"] for g in items_to_add]
-        metadatas = [g.get("metadata", {}) for g in items_to_add]
-
-        self.collection.add(documents=documents, metadatas=metadatas, ids=add_ids)
-        logger.info(
-            f"Seeded {len(items_to_add)} documents into collection '{self.collection_name}' with model '{active_model}'."
-        )
-        return self.collection.count()
 
     def query(
         self,
         query_text: str,
         top_k: int = 4,
-        where_filter: Optional[Dict[str, Any]] = None,
-        similarity_threshold: Optional[float] = None,
-    ) -> List[RetrievedChunk]:
+        where_filter: dict[str, Any] | None = None,
+        similarity_threshold: float | None = None,
+    ) -> list[RetrievedChunk]:
         """Perform semantic similarity search and return structured RetrievedChunk items."""
         if self.collection.count() == 0:
             logger.info("Collection empty during query; seeding default guidelines.")
@@ -320,9 +335,11 @@ class VectorStoreManager:
             if similarity_threshold is not None
             else settings.SIMILARITY_THRESHOLD
         )
-        chunks: List[RetrievedChunk] = []
+        chunks: list[RetrievedChunk] = []
 
-        for chunk_id, doc_text, meta, dist in zip(ids, documents, metadatas, distances):
+        for chunk_id, doc_text, meta, dist in zip(
+            ids, documents, metadatas, distances, strict=False
+        ):
             # ChromaDB cosine distance: dist = 1 - cosine_similarity
             # Similarity score = 1 - dist
             similarity = max(0.0, min(1.0, 1.0 - dist))
@@ -344,12 +361,29 @@ class VectorStoreManager:
 
         return chunks
 
+    def delete_document(self, document_id: str) -> int:
+        """Deletes all chunks belonging to a document_id and bumps the generation counter."""
+        with self._lock:
+            existing = self.collection.get(where={"document_id": document_id}, include=[])
+            ids = existing.get("ids") or []
+            if not ids:
+                return 0
+            self.collection.delete(ids=ids)
+            self._generation += 1
+            logger.info(
+                f"Deleted {len(ids)} chunks for document_id='{document_id}' from '{self.collection_name}'."
+            )
+            return len(ids)
+
     def reset_collection(self) -> None:
-        """Deletes and recreates the current vector collection."""
-        self.client.delete_collection(name=self.collection_name)
-        self.collection = self.client.get_or_create_collection(
-            name=self.collection_name,
-            embedding_function=self.embedding_function,
-            metadata={"hnsw:space": "cosine"},
-        )
-        logger.info(f"Vector collection '{self.collection_name}' has been reset.")
+        """Deletes and recreates the current vector collection preserving embedding metadata."""
+        with self._lock:
+            with contextlib.suppress(NotFoundError, ValueError):
+                self.client.delete_collection(name=self.collection_name)
+            self.collection = self.client.get_or_create_collection(
+                name=self.collection_name,
+                embedding_function=self.embedding_function,
+                metadata=self._build_collection_metadata(),
+            )
+            self._generation += 1
+            logger.info(f"Vector collection '{self.collection_name}' has been reset.")

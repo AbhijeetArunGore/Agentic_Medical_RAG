@@ -1,6 +1,7 @@
 """Unit tests for MedicalChunker and TextChunk."""
 
 import pytest
+
 from app.rag.chunking import MedicalChunker, TextChunk
 
 

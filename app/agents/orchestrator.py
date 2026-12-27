@@ -8,14 +8,15 @@ Architectural Mechanics:
 - In-Memory Checkpointing: MemorySaver provides thread-isolated state inspection and debugging.
 """
 
-from typing import TypedDict, List, Dict, Any, Optional
-from langgraph.graph import StateGraph, END
+from typing import Any, TypedDict
+
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, StateGraph
 
 from app.agents.historian import HistorianAgent
 from app.agents.researcher import ResearcherAgent
-from app.agents.skeptic import SkepticAgent
 from app.agents.scribe import ScribeAgent
+from app.agents.skeptic import SkepticAgent
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
@@ -27,26 +28,28 @@ class AgentState(TypedDict):
 
     patient_id: str
     patient_history: str
-    clinical_trends: List[str]
+    clinical_trends: list[str]
     query: str
-    retrieved_docs: List[str]
-    retrieved_chunks: List[Dict[str, Any]]
+    retrieved_docs: list[str]
+    retrieved_chunks: list[dict[str, Any]]
     draft_briefing: str
     reasoning: str
     verified: bool
     abstained: bool
-    abstention_reason: Optional[str]
-    contradictions: List[str]
-    safety_flags: List[str]
+    abstention_reason: str | None
+    contradictions: list[str]
+    safety_flags: list[str]
     final_report: str
-    citations: List[str]
-    validated_citations: List[Dict[str, Any]]
+    citations: list[str]
+    validated_citations: list[dict[str, Any]]
+    evidence_validation: dict[str, Any] | None
+    llm_metrics: dict[str, Any] | None
     iteration_count: int
     max_iterations: int
 
 
 def create_medical_graph(
-    retriever: Optional[Any] = None,
+    retriever: Any | None = None,
     max_iterations: int = settings.MAX_AGENT_ITERATIONS,
 ):
     """Build and compile the multi-agent state graph with clinical guardrails.
@@ -77,7 +80,7 @@ def create_medical_graph(
     workflow.add_edge("researcher", "skeptic")
 
     # Step 5: Implement iteration-guarded routing from Skeptic to Scribe
-    def check_iteration_and_safety(state: Dict[str, Any]) -> str:
+    def check_iteration_and_safety(state: dict[str, Any]) -> str:
         iter_count = state.get("iteration_count", 0)
         max_iters = state.get("max_iterations", max_iterations)
 

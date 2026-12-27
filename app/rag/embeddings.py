@@ -7,11 +7,10 @@ Architectural Mechanics:
   semantic vectors using character/token n-gram hashing for offline testing and CI environments.
 """
 
-import math
 import zlib
+
 import numpy as np
-from typing import List, Union, Optional
-from chromadb.api.types import EmbeddingFunction, Documents, Embeddings
+from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 
 from app.utils.config import settings
 from app.utils.logger import get_logger
@@ -19,7 +18,7 @@ from app.utils.logger import get_logger
 logger = get_logger("Embeddings")
 
 
-def _deterministic_hash_vector(text: str, dim: int = 384) -> List[float]:
+def _deterministic_hash_vector(text: str, dim: int = 384) -> list[float]:
     """Generates a deterministic unit-normalized pseudo-embedding for zero-network testing.
 
     Uses word n-grams and process-stable CRC32 hashing so texts with overlapping medical terminology
@@ -69,6 +68,7 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
         self.force_mock = force_mock
         self._st_model = None
         self._initialization_attempted = False
+        self._fallback_reason: str | None = None
 
     @property
     def is_mock(self) -> bool:
@@ -77,6 +77,27 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
             return True
         model = self._get_model()
         return model is None
+
+    @property
+    def is_fallback(self) -> bool:
+        """True only when neural embeddings were requested but fell back to CRC32 offline vectors."""
+        if self.force_mock or settings.MOCK_EMBEDDINGS:
+            return False
+        return self._get_model() is None
+
+    @property
+    def embedding_mode(self) -> str:
+        """Returns explicit mode: 'neural', 'mock_configured', or 'mock_fallback'."""
+        if self.force_mock or settings.MOCK_EMBEDDINGS:
+            return "mock_configured"
+        if self._get_model() is not None:
+            return "neural"
+        return "mock_fallback"
+
+    @property
+    def fallback_reason(self) -> str | None:
+        """Returns error class when neural embeddings fell back, else None."""
+        return self._fallback_reason
 
     @property
     def model_identifier(self) -> str:
@@ -107,9 +128,12 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
 
                 logger.info(f"Loading SentenceTransformer: {self.model_name}")
                 self._st_model = SentenceTransformer(self.model_name, local_files_only=True)
-            except Exception as e:
+                self._fallback_reason = None
+            except Exception as e:  # noqa: BLE001
+                self._fallback_reason = e.__class__.__name__
                 logger.warning(
-                    f"SentenceTransformer unavailable or network restricted ({e}). Using deterministic offline embeddings."
+                    f"SentenceTransformer unavailable or cache missing ({e}). "
+                    "Using deterministic offline fallback embeddings (not equivalent to neural retrieval)."
                 )
                 self._st_model = None
 
@@ -122,18 +146,19 @@ class MedicalEmbeddingFunction(EmbeddingFunction[Documents]):
             try:
                 embeddings = model.encode(input, convert_to_numpy=True, normalize_embeddings=True)
                 return embeddings.tolist()
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
+                self._fallback_reason = e.__class__.__name__
                 logger.warning(f"Error during neural embedding inference ({e}); falling back.")
 
         return [_deterministic_hash_vector(doc) for doc in input]
 
-    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
         """Convenience method for LangChain compatibility."""
         return self(texts)
 
     def embed_query(
-        self, input: Union[str, List[str], None] = None, text: Optional[str] = None
-    ) -> Union[List[List[float]], List[float]]:
+        self, input: str | list[str] | None = None, text: str | None = None
+    ) -> list[list[float]] | list[float]:
         """Embedding method compatible with both ChromaDB (input=...) and LangChain (text=...)."""
         target = input if input is not None else text
         if target is None:

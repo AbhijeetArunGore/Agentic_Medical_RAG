@@ -1,8 +1,10 @@
 """Unit tests for DocumentIngestor."""
 
 import json
+
 import pytest
-from app.rag.ingestion import DocumentIngestor, DocumentIngestionError
+
+from app.rag.ingestion import DocumentIngestionError, DocumentIngestor
 
 
 def test_ingest_raw_text():
@@ -34,7 +36,7 @@ def test_ingest_text_file(tmp_path):
     )
 
     ingestor = DocumentIngestor()
-    summary, chunks = ingestor.process_file(sample_file)
+    summary, _chunks = ingestor.process_file(sample_file)
     assert summary.status == "success"
     assert summary.chunks_created > 0
     assert summary.duplicate is False
@@ -47,7 +49,7 @@ def test_ingest_duplicate_file_detection(tmp_path):
     file1.write_text(content, encoding="utf-8")
 
     ingestor = DocumentIngestor()
-    summary1, chunks1 = ingestor.process_file(file1)
+    summary1, _chunks1 = ingestor.process_file(file1)
     assert summary1.status == "success"
 
     summary2, chunks2 = ingestor.process_file(file1)
@@ -83,6 +85,6 @@ def test_ingest_json_file(tmp_path):
     json_file.write_text(json.dumps(data), encoding="utf-8")
 
     ingestor = DocumentIngestor()
-    summary, chunks = ingestor.process_file(json_file)
+    summary, _chunks = ingestor.process_file(json_file)
     assert summary.status == "success"
     assert summary.chunks_created > 0

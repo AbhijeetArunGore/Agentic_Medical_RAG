@@ -1,11 +1,9 @@
 """Unit tests for individual agent node behaviors and orchestrator safeguards."""
 
-import pytest
 from app.agents.historian import HistorianAgent
 from app.agents.researcher import ResearcherAgent
-from app.agents.skeptic import SkepticAgent
 from app.agents.scribe import ScribeAgent
-from app.agents.orchestrator import create_medical_graph
+from app.agents.skeptic import SkepticAgent
 
 
 def test_historian_trend_extraction():

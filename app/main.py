@@ -12,27 +12,28 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 import argparse
-import uvicorn
 import uuid
 
+import uvicorn
+
 from app.agents.orchestrator import create_medical_graph
-from app.rag.vector_store import VectorStoreManager
 from app.rag.ingestion import DocumentIngestor
+from app.rag.vector_store import VectorStoreManager
 from app.utils.config import settings
 from app.utils.logger import get_logger
 
 logger = get_logger("Main")
 
 
-def setup_knowledge_base():
+def setup_knowledge_base(force_reseed: bool = False):
     """Seed vector database with clinical guidelines."""
-    logger.info("Initializing vector store knowledge base...")
-    vm = VectorStoreManager()
-    count = vm.seed_initial_knowledge_base(force_reseed=True)
+    logger.info(f"Initializing vector store knowledge base (force_reseed={force_reseed})...")
+    vm = VectorStoreManager(force_reseed=force_reseed)
+    count = vm.seed_initial_knowledge_base(force_reseed=force_reseed)
     logger.info(f"Knowledge base seeded with {count} guidelines.")
 
 
-def run_cli_pipeline(patient_id: str = "PAT-2026-X88", query: str = None):
+def run_cli_pipeline(patient_id: str = "PAT-2026-X88", query: str | None = None):
     """Executes stateful multi-agent LangGraph workflow via CLI.
 
     Args:
@@ -127,6 +128,11 @@ def main():
         "--setup-db", action="store_true", help="Initialize and seed ChromaDB vector store"
     )
     parser.add_argument(
+        "--reseed",
+        action="store_true",
+        help="Force delete and recreate ChromaDB collection when used with --setup-db",
+    )
+    parser.add_argument(
         "--ingest", type=str, default=None, help="Path to document (pdf, txt, md, json) to ingest"
     )
     parser.add_argument(
@@ -137,7 +143,7 @@ def main():
     args = parser.parse_args()
 
     if args.setup_db:
-        setup_knowledge_base()
+        setup_knowledge_base(force_reseed=args.reseed)
     elif args.ingest:
         ingest_file(args.ingest)
     elif args.server:

@@ -1,19 +1,18 @@
 """Unit tests for retrieval and answer evaluation metrics."""
 
-from evaluation.metrics.retrieval_metrics import (
-    compute_precision_at_k,
-    compute_recall_at_k,
-    compute_hit_rate_at_k,
-    compute_reciprocal_rank,
-    compute_average_precision,
-    evaluate_retrieval_batch,
-)
 from evaluation.metrics.answer_metrics import (
-    compute_fact_coverage,
-    compute_citation_correctness,
     compute_abstention_accuracy,
     compute_abstention_confusion_matrix,
-    compute_grounding_score,
+    compute_citation_correctness,
+    compute_fact_coverage,
+)
+from evaluation.metrics.retrieval_metrics import (
+    compute_average_precision,
+    compute_hit_rate_at_k,
+    compute_precision_at_k,
+    compute_recall_at_k,
+    compute_reciprocal_rank,
+    evaluate_retrieval_batch,
 )
 
 
@@ -48,7 +47,9 @@ def test_hit_rate_at_k():
 
 
 def test_retrieval_decision_accuracy_at_k():
-    from evaluation.metrics.retrieval_metrics import compute_retrieval_decision_accuracy_at_k
+    from evaluation.metrics.retrieval_metrics import (
+        compute_retrieval_decision_accuracy_at_k,
+    )
 
     retrieved = ["doc1", "doc2"]
     # In-scope query: hit

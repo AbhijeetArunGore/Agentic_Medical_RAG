@@ -13,15 +13,15 @@ import json
 import statistics
 import sys
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import List, Dict, Any, Callable
+from typing import Any
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from app.api.routes import app
 from app.utils.config import settings
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -32,9 +32,9 @@ def benchmark_endpoint(
     name: str,
     call_fn: Callable[[], tuple[int, Any]],
     iterations: int = 50,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Measures latency distribution and error rate for a specific operation."""
-    latencies: List[float] = []
+    latencies: list[float] = []
     successes = 0
     failures = 0
 
@@ -49,7 +49,7 @@ def benchmark_endpoint(
                 successes += 1
             else:
                 failures += 1
-        except Exception as e:
+        except Exception:  # noqa: BLE001
             dur_ms = (time.time() - t0) * 1000
             latencies.append(dur_ms)
             failures += 1
@@ -57,7 +57,7 @@ def benchmark_endpoint(
     total_time_sec = max(0.001, time.time() - t_start_total)
     latencies.sort()
 
-    def get_percentile(data: List[float], p: float) -> float:
+    def get_percentile(data: list[float], p: float) -> float:
         if not data:
             return 0.0
         k = (len(data) - 1) * p
@@ -105,14 +105,14 @@ def main():
 
     # Import routes directly to benchmark route handlers with zero socket networking overhead
     from app.api.routes import (
-        health,
-        ready,
-        query_rag,
-        evaluate_patient,
-        ingest_raw_text,
-        QueryRequest,
         EvaluationRequest,
+        QueryRequest,
         RawIngestRequest,
+        evaluate_patient,
+        health,
+        ingest_raw_text,
+        query_rag,
+        ready,
     )
 
     operations = [
@@ -185,7 +185,7 @@ def main():
 
     # Save JSON report
     report_data = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "benchmark_mode": args.mode,
         "iterations_per_endpoint": args.iterations,
         "environment": settings.ENVIRONMENT,

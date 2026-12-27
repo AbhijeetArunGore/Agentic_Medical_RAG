@@ -1,8 +1,9 @@
 """High-level Medical Agent interface for direct CDS query evaluation."""
 
-from typing import Dict, Any, Optional
-from app.rag.retriever import MedicalRetriever
+from typing import Any
+
 from app.rag.generator import MedicalGenerator
+from app.rag.retriever import MedicalRetriever
 from app.utils.logger import get_logger
 
 logger = get_logger("MedicalAgent")
@@ -13,13 +14,13 @@ class MedicalAgent:
 
     def __init__(
         self,
-        retriever: Optional[MedicalRetriever] = None,
-        generator: Optional[MedicalGenerator] = None,
+        retriever: MedicalRetriever | None = None,
+        generator: MedicalGenerator | None = None,
     ):
         self.retriever = retriever or MedicalRetriever()
         self.generator = generator or MedicalGenerator()
 
-    def query(self, query_text: str, patient_id: str = "PAT-2026-X88") -> Dict[str, Any]:
+    def query(self, query_text: str, patient_id: str = "PAT-2026-X88") -> dict[str, Any]:
         """Execute single-turn medical retrieval and briefing generation.
 
         Args:
@@ -33,23 +34,28 @@ class MedicalAgent:
         res = self.retriever.retrieve_with_diagnostics(query=query_text, top_k=3)
         docs = res.texts
 
+        chunk_meta = [
+            {
+                "chunk_id": c.chunk_id,
+                "score": c.score,
+                "source": c.source,
+                "page_number": c.page_number,
+            }
+            for c in res.chunks
+        ]
+
         briefing = self.generator.generate_briefing(
-            patient_id=patient_id, trends=["Query-based evaluation"], documents=docs
+            patient_id=patient_id,
+            trends=["Query-based evaluation"],
+            documents=docs,
+            retrieved_chunks=chunk_meta,
         )
 
         return {
             "query": query_text,
             "patient_id": patient_id,
             "retrieved_docs": docs,
-            "retrieved_chunks": [
-                {
-                    "chunk_id": c.chunk_id,
-                    "score": c.score,
-                    "source": c.source,
-                    "page_number": c.page_number,
-                }
-                for c in res.chunks
-            ],
+            "retrieved_chunks": chunk_meta,
             "briefing": briefing,
             "diagnostics": res.diagnostics.model_dump(),
         }
